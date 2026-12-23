@@ -139,7 +139,7 @@ export function Canvas() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]') || (e.target as Element)?.closest('button,summary')) return;
+      if (document.querySelector('dialog[open]') || (e.target instanceof Element && e.target.closest('button,summary'))) return;
       if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) spaceDown.current = true;
       if (e.key === 'Enter' && ui.state.tool === 'route' && ui.state.routeDraft.length >= 2 && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();

@@ -340,7 +340,9 @@ test.describe('first run', () => {
   test('welcome and the three-step first-panel walkthrough', async ({ page }) => {
     await page.goto('/');
     const welcome = page.getByRole('dialog', { name: 'Welcome' });
-    await expect(welcome).toBeVisible();
+    await expect(welcome.getByRole('button', { name: 'Close' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(welcome.getByTestId('welcome-walkthrough')).toBeFocused();
     await page.screenshot({ path: 'test-results/m7-welcome.png' });
     await welcome.getByTestId('welcome-walkthrough').click();
     const walk = page.getByTestId('walkthrough');
@@ -365,7 +367,9 @@ test.describe('first run', () => {
     await expect(page.getByTestId('export-dialog')).toContainText('unverified catalogue');
     await expect(page.getByTestId('export-dialog')).toContainText('depth check is off');
     await page.keyboard.press('Delete');
+    expect((await getDoc(page)).parts).toHaveLength(1);
     await page.keyboard.press('Escape');
+    await expect(walk.getByRole('button', { name: 'Export…' })).toBeFocused();
     await walk.getByRole('button', { name: 'Inspect warning' }).click();
     await expect(page.locator('.check.is-active')).toBeVisible();
     await expect(walk).toContainText('done');
@@ -415,6 +419,7 @@ test.describe('first run', () => {
 
 test('shortcut map: grouped, searchable, and every key can be changed', async ({ page }) => {
   await page.goto('/');
+  await page.locator('.app[data-ready="true"]').waitFor();
   await page.keyboard.press('?');
   const map = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(map).toBeVisible();

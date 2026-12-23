@@ -434,7 +434,7 @@ export function handleKey(e: KeyboardEvent): boolean {
   const typing = target && ((target.tagName === 'INPUT' && !['checkbox', 'radio'].includes((target as HTMLInputElement).type)) || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
   const sc = eventShortcut(e).toUpperCase();
   if (typing && sc !== 'ESCAPE' && ![COMMAND_BY_ID.get('view.palette')?.shortcut?.toUpperCase(), COMMAND_BY_ID.get('file.save')?.shortcut?.toUpperCase()].includes(sc)) return false;
-  if (sc === 'TAB' && target?.closest('button,input,select,summary,a')) return false;
+  if (sc === 'TAB' && target instanceof Element && target.closest('button,input,select,summary,a')) return false;
   const view = ui.state.view;
   const cmd = BY_SHORTCUT.get(sc)?.find((c) => activeIn(c, view) && (!c.enabled || c.enabled()));
   if (!cmd) return false;

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { deflateRawSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
+import { runCommand } from './commands';
 
 const example = readFileSync(new URL('../../fixtures/projects/pik20d.json', import.meta.url));
 
@@ -65,6 +66,28 @@ test('part comparison is read-only and placement leaves inspection and diagram v
     await page.keyboard.press('Escape');
   }
   expect(await snapshot(page)).toEqual(before);
+});
+
+test('AR6203 omissions are visible before download and on the cut drawing', async ({ page }) => {
+  await page.goto('/');
+  await runCommand(page, 'new project');
+  await page.getByTestId('new-create').click();
+  await page.getByTestId('library-search').fill('AR6203');
+  await page.getByTestId('lib-becker.ar6203').click();
+  await page.locator('svg.canvas').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-check^="no-cut:"]')).toContainText('Bezel only');
+  await page.keyboard.press('Control+e');
+  const dialog = page.getByTestId('export-dialog');
+  await expect(dialog).toContainText('Front cuts from 0 of 1');
+  await expect(dialog).toContainText(/AR6203.*Bezel only · no cut geometry/);
+  await expect(dialog).toContainText('rear outline missing');
+  await expect(dialog).toContainText('unknown depth');
+  const download = page.waitForEvent('download');
+  await dialog.getByTestId('export-cut-svg').click();
+  const svg = readFileSync(await (await download).path(), 'utf8');
+  expect(svg).toContain('AR6203');
+  expect(svg).toContain('Bezel only');
 });
 
 test('fit includes the battery and the first FLARM error leads to the precise pin', async ({ page }) => {
