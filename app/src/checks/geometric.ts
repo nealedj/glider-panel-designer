@@ -4,7 +4,7 @@
  */
 import { FLATTEN_TOL, distanceToLine, insideMargin, separation, shapesOverlap } from '../geom/region';
 import { holeBox, shapeBox, shapeContains, unionBox, type Box } from '../geom/shapes';
-import type { PartGeometry } from '../model/resolve';
+import { bezelOnly, NO_CUT, type PartGeometry } from '../model/resolve';
 import type { KeepOut, PanelTemplate, Project, Shape } from '../model/schema';
 import type { CheckResult } from './checks';
 
@@ -55,7 +55,14 @@ function nearPairs<T>(items: T[], box: (t: T) => Box, gap: number): [T, T][] {
 export function frontChecks(doc: Project, geometry: Map<string, PartGeometry>, template: PanelTemplate | undefined): CheckResult[] {
   const out: CheckResult[] = [];
   const s = doc.settings;
-  const parts = [...geometry.values()].filter((g) => !g.mounted);
+  const parts = [...geometry.values()].filter((g) => !g.mounted && !g.part.offPanel);
+  for (const g of parts) {
+    if (bezelOnly(g.part)) {
+      out.push({ key: `no-cut:${g.id}`, severity: 'warning', area: 'front',
+        message: `${label(doc, g.id)} (${g.part.model}): ${NO_CUT}. Verify the cutout and fixings before cutting.`,
+        ids: [g.id], box: g.frontBox });
+    }
+  }
 
   // Cuts against each other, part by part.
   const ligament = s.minLigamentMm;
@@ -180,9 +187,10 @@ export function frontChecks(doc: Project, geometry: Map<string, PartGeometry>, t
 /** Free depth behind the panel at a part: the shallowest depth region its body touches, else the template default. */
 export function availableDepthAt(template: PanelTemplate, g: PartGeometry): number | null {
   let best: number | null = null;
-  const footprint: Shape = g.body ?? { kind: 'rect', cx: (g.rearBox.minX + g.rearBox.maxX) / 2, cy: (g.rearBox.minY + g.rearBox.maxY) / 2, w: g.rearBox.maxX - g.rearBox.minX, h: g.rearBox.maxY - g.rearBox.minY, r: 0 };
+  // A front box or selection fallback is not evidence of a rear footprint.
+  if (!g.body) return template.availableDepth.regions.length ? null : template.availableDepth.default;
   for (const r of template.availableDepth.regions) {
-    const touches = shapesOverlap(footprint, r.shape) || shapeContains(r.shape, { x: g.transform.x, y: g.transform.y });
+    const touches = shapesOverlap(g.body, r.shape) || shapeContains(r.shape, { x: g.transform.x, y: g.transform.y });
     if (touches && (best === null || r.depth < best)) best = r.depth;
   }
   return best ?? template.availableDepth.default;
@@ -203,7 +211,8 @@ export function depthsOverlap(a: PartGeometry, b: PartGeometry, tol = FLATTEN_TO
 
 export function rearChecks(doc: Project, geometry: Map<string, PartGeometry>, template: PanelTemplate | undefined): CheckResult[] {
   const out: CheckResult[] = [];
-  const bodies = [...geometry.values()].filter((g) => g.body);
+  const parts = [...geometry.values()].filter((g) => !g.part.offPanel && g.part.category !== 'placard');
+  const bodies = parts.filter((g) => g.body);
 
   // Clash: overlap in plan and in depth.
   for (const [a, b] of nearPairs(bodies, (g) => g.rearBox, 0)) {
@@ -223,14 +232,23 @@ export function rearChecks(doc: Project, geometry: Map<string, PartGeometry>, te
 
   // Available depth.
   const unknown: string[] = [];
-  for (const g of bodies) {
+  for (const g of parts) {
+    const regional = !!template?.availableDepth.regions.length;
+    if (!g.body) {
+      out.push({ key: `body:${g.id}`, severity: 'warning', area: 'rear',
+        message: `${label(doc, g.id)} (${g.part.model}): rear outline missing. Clash check${regional ? ' and regional clearance check' : ''} skipped.`,
+        ids: [g.id], box: g.rearBox });
+    }
     if (g.z1 === null) {
       unknown.push(g.id);
       continue;
     }
-    if (!template) continue;
+    if (!template || (!g.body && regional)) continue;
     const free = availableDepthAt(template, g);
-    if (free === null) continue;
+    if (free === null) {
+      if (regional) out.push({ key: `space:${g.id}`, severity: 'info', area: 'rear', message: `${label(doc, g.id)}: no available depth here. Clearance check skipped.`, ids: [g.id], box: g.rearBox });
+      continue;
+    }
     const clearance = rearClearance(g);
     const need = g.z1 + clearance;
     if (need > free + FLATTEN_TOL) {
@@ -238,17 +256,17 @@ export function rearChecks(doc: Project, geometry: Map<string, PartGeometry>, te
         key: `depth:${g.id}`,
         severity: 'error',
         area: 'rear',
-        message: `${label(doc, g.id)} needs ${fmt(need)} behind the panel${clearance ? ` with ${fmt(clearance)} connector clearance` : ''}; ${fmt(free)} is free there`,
+        message: `${label(doc, g.id)} needs ${fmt(need)} behind the panel${clearance ? ` with ${fmt(clearance)} connector clearance` : ''}; ${fmt(free)} is free there (over by ${fmt(need - free)})`,
         ids: [g.id],
         box: g.rearBox,
       });
     }
   }
   if (unknown.length) {
-    out.push({ key: 'depth:unknown', severity: 'warning', area: 'rear', message: `${unknown.length} part(s) have unknown depth, so clash and depth checks skip them`, ids: unknown });
+    out.push({ key: 'depth:unknown', severity: 'warning', area: 'rear', message: `${unknown.map((id) => `${label(doc, id)} (${geometry.get(id)!.part.model})`).join(', ')}: unknown depth. Clash and depth checks skipped.`, ids: unknown });
   }
   if (template && template.availableDepth.default === null && !template.availableDepth.regions.length) {
-    out.push({ key: 'depth:template', severity: 'info', area: 'rear', message: `Template “${template.name}” gives no free depth, so the depth check is off`, ids: [] });
+    out.push({ key: 'depth:template', severity: 'info', area: 'rear', message: `Template “${template.name}” has no available depth measurement, so the depth check is off`, ids: [] });
   }
   return out;
 }

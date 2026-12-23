@@ -1,3 +1,4 @@
+import { buildDrawing } from '../src/export/drawing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { runChecks } from '../src/checks/checks';
 import { projectGeometry, resolveTemplate } from '../src/model/resolve';
@@ -159,5 +160,35 @@ describe('rear checks', () => {
     const d = withTemplate({ availableDepth: { default: 180, regions: [{ shape: { kind: 'rect', cx: 0, cy: 80, w: 300, h: 40, r: 0 }, depth: 60 }] } });
     d.parts = [place('a', 'generic.round-80', 0, 30)];
     expect(check(d).find((r) => r.key.startsWith('depth:'))?.message).toContain('60.0 mm is free');
+  });
+});
+
+describe('incomplete catalogue geometry', () => {
+  it('compares the AR6201 with uniform space even without a body', () => {
+    doc.parts = [place('COM', 'becker.ar6201', 0, 0)];
+    expect(projectGeometry(doc).get('COM')!.z1).toBe(211.4);
+    expect(resolveTemplate(doc)!.availableDepth.default).toBe(180);
+    expect(check().find((r) => r.key === 'depth:COM')).toMatchObject({ severity: 'error', message: expect.stringContaining('31.4 mm') });
+    const deep = withTemplate({ availableDepth: { default: 220, regions: [] } });
+    expect(keys(deep)).not.toContain('depth');
+    expect(keys(deep)).toContain('body');
+    const regional = withTemplate({ availableDepth: { default: 180, regions: [{ shape: { kind: 'circle', cx: 0, cy: 0, d: 50 }, depth: 300 }] } });
+    expect(check(regional).find((r) => r.key === 'body:COM')?.message).toContain('regional clearance');
+    expect(keys(regional)).not.toContain('depth');
+  });
+
+  it('names a bezel-only AR6203 in drawing notes without inventing cuts', () => {
+    doc.parts = [place('COM', 'becker.ar6203', 0, 0)];
+    expect(keys()).toEqual(expect.arrayContaining(['no-cut', 'body', 'depth']));
+    const drawing = buildDrawing(doc);
+    expect(drawing.entities.filter((e) => ['holes', 'cutouts'].includes(e.layer))).toHaveLength(4);
+    expect(drawing.checks.warnings.some((r) => r.message.includes('AR6203') && r.message.includes('Bezel only'))).toBe(true);
+  });
+
+  it('excludes mounted, rear-only and off-panel items from missing cut alerts', () => {
+    doc.parts = [place('box', 'generic.remote-unit', 0, 0), place('bat', 'generic.battery', 0, 0),
+      place('COM', 'becker.ar6203', 0, 0, { mountedTo: { parent: 'box', dx: 0, dy: 0, dz: 10 } })];
+    expect(keys()).not.toContain('no-cut');
+    expect(check().filter((r) => r.area === 'rear').flatMap((r) => r.ids)).not.toContain('bat');
   });
 });

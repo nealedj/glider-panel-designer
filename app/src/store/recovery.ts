@@ -30,11 +30,16 @@ export function snapshotNow(reason: string): Promise<void> {
 export function replaceWork(project: Project, reason: string) {
   void snapshotNow(`Before ${reason}`);
   docs.load(project);
-  ui.set({ selection: [], wireStart: null, routeDraft: [], stack: null });
+  ui.set({ selection: [], wireStart: null, routeDraft: [], stack: null, activeCheck: null, pinFocus: null, savedAt: null, tool: 'select', placing: null, view: 'front' });
 }
 
 export function flushAutosave(): Promise<void> {
-  return saveAutosave(docs.doc).catch(() => ui.set({ message: 'Autosave failed: browser storage unavailable' }));
+  const project = docs.doc;
+  return saveAutosave(project).then(() => {
+    if (docs.doc === project) ui.set({ savedAt: new Date().toISOString(), saveStatus: 'idle' });
+  }).catch(() => {
+    if (docs.doc === project) ui.set({ saveStatus: 'failed', message: 'Autosave failed: browser storage unavailable' });
+  });
 }
 
 /** Start autosave and snapshots; returns a function that stops them. */
@@ -43,6 +48,7 @@ export function startRecovery(): () => void {
   let dirty = false;
   const unsub = docs.subscribe(() => {
     dirty = true;
+    ui.set({ saveStatus: 'pending', activeCheck: null });
     clearTimeout(timer);
     timer = setTimeout(() => {
       dirty = false;

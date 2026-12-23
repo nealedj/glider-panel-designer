@@ -2,19 +2,20 @@ import { useMemo } from 'react';
 import { GENERIC_BY_ID } from '../catalogue/generic';
 import { findPart, TEMPLATES } from '../catalogue';
 import { round } from '../util/units';
-import { resolveTemplate } from '../model/resolve';
+import { bezelOnly, NO_CUT, resolveTemplate } from '../model/resolve';
 import type { Dimension, KeepOut, Project, TextLabel } from '../model/schema';
 import { docs, useDoc, useGeometry } from '../store/app';
 import { ops } from '../store/doc';
-import { ui, useUi } from '../store/ui';
+import { useUi } from '../store/ui';
 import { mountTo, setDimension, setKeepOut, setMountOffset, setPartFields, setPartPosition, setText } from '../editor/actions';
 import { dimensionEndPoint, dimensionGeometry } from '../geom/annotation';
 import { formatLength } from '../util/units';
-import { COMMAND_BY_ID, setView } from '../editor/commands';
+import { COMMAND_BY_ID } from '../editor/commands';
 import { GRP_SUGGESTED } from '../checks/thresholds';
 import { descendants, projectGeometry } from '../model/resolve';
-import { runChecks, type CheckResult } from '../checks/checks';
-import { zoomToFit } from '../editor/viewport';
+import { runChecks } from '../checks/checks';
+import { focusCheck } from '../editor/review';
+import { Connections } from '../wiring/ui/Connections';
 import { LengthField, NumberField, OptionalLengthField, TextField } from './Field';
 import { Icon } from './icons';
 import { useLocalTemplates } from '../template/store';
@@ -26,6 +27,11 @@ export function Inspector() {
   const geometry = useGeometry(doc);
   const units = doc.settings.units;
 
+  const view = useUi((s) => s.view);
+  if (view === 'schematic') {
+    const wire = doc.wires.find((w) => selection.includes(w.id));
+    return wire ? <WireInspector doc={doc} w={wire} /> : <Connections selectedOnly />;
+  }
   if (selection.length === 0) return <ProjectInspector doc={doc} />;
   if (selection.length > 1) {
     return (
@@ -70,6 +76,7 @@ export function Inspector() {
             </span>
           )}
         </div>
+        {!g.mounted && bezelOnly(part) && <p className="note warn">{NO_CUT}</p>}
         <TextField label="Label" value={pp.label} onCommit={(label) => setPartFields(id, { label }, 'Rename')} testId="insp-label" />
         {(part.category === 'fuse' || part.category === 'breaker') && (
           <NumberField
@@ -435,30 +442,24 @@ export function ChecksPanel() {
   const counts = { error: 0, warning: 0, info: 0 };
   for (const r of results) counts[r.severity]++;
 
-  const focus = (r: CheckResult) => {
-    // Rear problems are easiest to see from behind; front ones from the front.
-    if (r.area === 'rear') setView('rear');
-    else if (r.area === 'front') setView('front');
-    if (r.box) zoomToFit([{ minX: r.box.minX - 30, minY: r.box.minY - 30, maxX: r.box.maxX + 30, maxY: r.box.maxY + 30 }]);
-    if (r.area === 'electrical' || r.area === 'pneumatic') setView(ui.state.view === 'front' ? 'rear' : ui.state.view);
-    if (r.ids.length) ui.set({ selection: r.ids.filter((i) => doc.parts.some((p) => p.id === i) || doc.keepOuts.some((k) => k.id === i) || doc.wires.some((w) => w.id === i) || doc.routes.some((x) => x.id === i)) });
-  };
-
+  const active = useUi((s) => s.activeCheck);
   return (
     <section className="panel checks" aria-label="Checks" data-testid="checks">
       <header className="panel-head">
         <h2>Checks</h2>
         <span className="check-counts">
-          <span className="sev-error">{counts.error}</span>
-          <span className="sev-warning">{counts.warning}</span>
-          <span className="sev-info">{counts.info}</span>
+          <span className="sev-error">{counts.error} error{counts.error === 1 ? '' : 's'}</span>
+          <span className="sev-warning">{counts.warning} warning{counts.warning === 1 ? '' : 's'}</span>
+          <span className="sev-info">{counts.info} info</span>
         </span>
       </header>
       <ul className="check-list">
         {results.map((r) => (
-          <li key={r.key} className={`check sev-${r.severity}`} data-check={r.key} onClick={() => focus(r)} title="Click to zoom to it">
-            <Icon name={SEVERITY_ICON[r.severity]} size={14} />
-            <span>{r.message}</span>
+          <li key={r.key}>
+            <button className={`check sev-${r.severity}${active === r.key ? ' is-active' : ''}`} data-check={r.key} onClick={() => focusCheck(r)}>
+              <Icon name={SEVERITY_ICON[r.severity]} size={14} />
+              <span><strong>{r.severity} · {r.area}</strong> {r.message}</span>
+            </button>
           </li>
         ))}
         {!results.length && (

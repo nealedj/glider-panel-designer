@@ -6,6 +6,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type Doc = {
   name: string;
@@ -17,12 +18,6 @@ type Doc = {
 type Gpd = { gpd: { docs: { doc: Doc; dispatch: (label: string, ops: unknown[]) => boolean }; ui: { state: { selection: string[]; message: string } } } };
 
 const getDoc = (page: Page) => page.evaluate(() => (window as unknown as Gpd).gpd.docs.doc);
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 async function setField(page: Page, testId: string, value: string) {
   const f = page.getByTestId(testId);

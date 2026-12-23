@@ -12,6 +12,7 @@ import { newId, ops } from '../store/doc';
 import { ui, useUi } from '../store/ui';
 import { formatLength, parseLength } from '../util/units';
 import { addDimension, addKeepOut, addText, moveSelection, placePart } from './actions';
+import { fitAll } from './commands';
 import { dimensionLabel } from '../export/drawing';
 import { PartView, RearPartView } from './PartView';
 import { DepthPanel, StackPanel } from './RearOverlays';
@@ -107,13 +108,20 @@ export function Canvas() {
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
+    const measureCanvas = () => {
       const r = el.getBoundingClientRect();
       const w = Math.max(100, r.width - RULER);
       const h = Math.max(100, r.height - RULER);
       canvasSize.w = w;
       canvasSize.h = h;
       setSize({ w, h });
+    };
+    // Commands can run before the first ResizeObserver callback on a shared link.
+    measureCanvas();
+    const ro = new ResizeObserver(() => {
+      const widthChanged = canvasSize.w !== Math.max(100, el.getBoundingClientRect().width - RULER);
+      measureCanvas();
+      if (widthChanged && window.innerWidth <= 780) fitAll();
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -131,6 +139,7 @@ export function Canvas() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || (e.target instanceof Element && e.target.closest('button,summary'))) return;
       if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) spaceDown.current = true;
       if (e.key === 'Enter' && ui.state.tool === 'route' && ui.state.routeDraft.length >= 2 && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
@@ -589,12 +598,13 @@ export function Canvas() {
 
   const moving = drag?.mode === 'move' ? drag : null;
   const ghost = useMemo((): PartGeometry | null => {
-    if (tool !== 'place' || !placing || !snapped) return null;
+    if (tool !== 'place' || !placing) return null;
+    const point = snapped?.point ?? centre;
     const part = findPart(placing, doc.customParts);
     if (!part) return null;
-    const pp = { id: '__ghost', part: placing, x: snapped.point.x, y: snapped.point.y, rotation: 0, label: '', mountedTo: null, depthOffset: 0, locked: false, offPanelRunMm: null };
-    return partGeometry(pp, resolvePart(pp, doc) ?? part, { x: snapped.point.x, y: snapped.point.y, rotation: 0 });
-  }, [tool, placing, snapped, doc]);
+    const pp = { id: '__ghost', part: placing, x: point.x, y: point.y, rotation: 0, label: '', mountedTo: null, depthOffset: 0, locked: false, offPanelRunMm: null };
+    return partGeometry(pp, resolvePart(pp, doc) ?? part, { x: point.x, y: point.y, rotation: 0 });
+  }, [tool, placing, snapped, centre, doc]);
 
   const snapLines = moving ? moving.lines : snapped && (tool !== 'select' || drag?.mode === 'shape') ? snapped.lines : [];
   const parentMoving = (id: string): boolean => {
@@ -603,6 +613,7 @@ export function Canvas() {
   };
 
   const cursorScreen = cursor ? toScreen(vp, cursor) : null;
+  const labelBoxes: Box[] = [];
   const viewLabel = view === 'rear' ? 'Rear · viewed from behind' : 'Front · as the pilot sees it';
 
   return (
@@ -743,10 +754,24 @@ export function Canvas() {
             const behind = !g.bezel && !g.cutouts.length && !g.holes.length;
             if (!rear && behind && g.rearBox.maxX - g.rearBox.minX < 30) return null;
             const top = toScreen(vp, { x: g.transform.x + d.x, y: boxOf(g).maxY + d.y });
+            const half = pp.label.length * 3.6 + 4;
+            let y = top.y - 5;
+            if (top.x + half < 0 || top.x - half > vp.w || y < 0 || y > vp.h + 11) return null;
+            const bounds = { minX: top.x - half, maxX: top.x + half, minY: y - 11, maxY: y + 3 };
+            while (labelBoxes.some((b) => boxesIntersect(b, bounds))) {
+              y -= 16;
+              if (y < 0) return null;
+              bounds.minY -= 16;
+              bounds.maxY -= 16;
+            }
+            labelBoxes.push(bounds);
+            const label = <text key={pp.id} className="part-label" x={top.x} y={y} textAnchor="middle">{pp.label}</text>;
+            if (y === top.y - 5) return label;
             return (
-              <text key={pp.id} className="part-label" x={top.x} y={top.y - 5} textAnchor="middle">
-                {pp.label}
-              </text>
+              <g key={pp.id} pointerEvents="none">
+                <line x1={top.x} y1={top.y} x2={top.x} y2={y + 3} stroke="var(--muted)" />
+                {label}
+              </g>
             );
           })}
         {!rear && layers.labels && (

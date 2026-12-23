@@ -6,8 +6,8 @@ Python tools that build catalogue **candidates** for review:
 - an adapter for each maker that finds its manuals;
 - spec-text and manual parsers.
 
-They write a candidates file that the app's **Review** tab opens. A person accepts or rejects
-every value against its source snippet. The Review tab then exports the reviewed parts, and
+They write a candidates file that **Tools › Catalogue review** opens. A person accepts or rejects
+every value against its source snippet. Catalogue review then exports the reviewed parts, and
 `import-reviewed` writes them into `catalogue/parts/` for a pull request. See ADR 0011.
 
 ## Rules

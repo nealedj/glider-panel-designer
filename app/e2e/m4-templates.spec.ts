@@ -60,7 +60,8 @@ test('the PIK-20D mock-up photo becomes a template', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Template', exact: true }).click();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Template editor' }).click();
   await page.getByTestId('tpl-new').click();
   await setField(page, 'tpl-name', 'PIK-20D new layout (mock-up)');
   await page.getByTestId('tpl-input-type').selectOption('gridded-mockup');
@@ -166,7 +167,8 @@ test('the PIK-20D mock-up photo becomes a template', async ({ page }) => {
 
   // The draft survives a reload, with its photo.
   await page.reload();
-  await page.getByRole('button', { name: 'Template', exact: true }).click();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Template editor' }).click();
   await page.getByRole('region', { name: 'Template drafts' }).getByText('PIK-20D new layout (mock-up)').click();
   await page.waitForFunction(() => (window as unknown as Gpd).gpd.drafts.draft !== null);
   await idle(page);
@@ -188,7 +190,8 @@ const INSTRUMENTS = [
 test('the current-panel photo calibrates from its round instruments', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Template', exact: true }).click();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Template editor' }).click();
   await page.getByTestId('tpl-new').click();
   await setField(page, 'tpl-name', 'PIK-20D as fitted');
   await page.getByTestId('tpl-input-type').selectOption('angled-photo');

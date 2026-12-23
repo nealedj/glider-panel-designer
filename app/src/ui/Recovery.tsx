@@ -2,6 +2,7 @@
  * Crash recovery in the interface: an error boundary that keeps the work and offers a way
  * out, and the Recover earlier work dialog listing snapshots.
  */
+import { Modal } from './Modal';
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { fitAll } from '../editor/commands';
 import { fileStem } from '../export/drawing';
@@ -116,17 +117,8 @@ function RecoverBody() {
     if (snap) downloadFile({ name: `snapshot-${s.id}.panel.json`, mime: 'application/json', data: JSON.stringify(snap.raw, null, 2) + '\n' });
   };
   return (
-    <div className="overlay" onMouseDown={close}>
-      <div
-        className="dialog wide"
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') close();
-          e.stopPropagation();
-        }}
-        role="dialog"
-        aria-label="Recover earlier work"
-      >
+    <Modal label="Recover earlier work" onClose={close}>
+      <div className="dialog wide">
         <header className="panel-head">
           <h2>Recover earlier work</h2>
           <button className="icon-btn" onClick={close} aria-label="Close">
@@ -167,6 +159,6 @@ function RecoverBody() {
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

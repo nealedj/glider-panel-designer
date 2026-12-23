@@ -4,6 +4,7 @@
  * template is then edited in place. Also from the project inspector.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type V = { x: number; y: number };
 type Tpl = { id: string; version: number; name: string; thickness: number; fixings: (V & { d: number })[]; bendLines: unknown[]; provenance: { accuracyMm: number | null; method?: string; inputType: string } };
@@ -18,12 +19,6 @@ const g = (page: Page) => page.evaluate(() => {
   const x = (window as unknown as Gpd).gpd;
   return { draft: x.drafts.draft, ui: x.tplUi.state, template: x.docs.doc.template };
 });
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 async function setField(page: Page, testId: string, value: string) {
   const f = page.getByTestId(testId);

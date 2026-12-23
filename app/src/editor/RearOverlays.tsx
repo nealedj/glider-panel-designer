@@ -57,7 +57,8 @@ export function DepthPanel({ maxDepth, available }: { maxDepth: number; availabl
         <span>{maxDepth} mm</span>
       </div>
       <div className="depth-key">
-        <span className="swatch is-unknown" /> depth unknown
+        <span className="swatch is-unknown" /> part depth unknown
+        {available === null && <span>Free depth unknown</span>}
         {available !== null && (
           <>
             <span className="swatch is-available" /> {available} mm free

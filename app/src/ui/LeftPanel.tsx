@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react';
+import { setView } from '../editor/commands';
+import { shapeBox } from '../geom/shapes';
+import { bezelOnly, NO_CUT } from '../model/resolve';
 import { CATALOGUE, findPart } from '../catalogue';
 import type { CataloguePart, PlacedPart } from '../model/schema';
 import { docs, useDoc } from '../store/app';
@@ -26,7 +29,33 @@ function iconFor(p: CataloguePart): string {
   return c?.kind === 'circle' ? 'round' : 'rect';
 }
 
+const aliases = new Map([['asi', 'airspeed indicator'], ['vsi', 'variometer'], ['alt', 'altimeter']]);
+const normalise = (value: string) => value.trim().toLowerCase().replace(/(\d)\s+(mm|cm|in)\b/g, '$1$2');
+
+function PartDetails({ part }: { part: CataloguePart }) {
+  const source = part.datasheet ?? Object.values(part.sources).find((s) => s.url)?.url;
+  const cutouts = part.front.cutouts.map((shape) => {
+    if (shape.kind === 'circle') return `Ø${shape.d} mm`;
+    const b = shapeBox(shape);
+    return `${shape.kind} · ${+(b.maxX - b.minX).toFixed(2)} × ${+(b.maxY - b.minY).toFixed(2)} mm`;
+  });
+  const { box, depth, body } = part.rear;
+  return (
+    <div className="part-details small">
+      <strong>{part.maker} · {part.model}</strong>
+      <div>Cutout · {cutouts.join(', ') || (bezelOnly(part) ? 'unknown' : 'none specified')}</div>
+      <div>Fixings · {part.front.screwHoles.length || 'none specified'}</div>
+      <div>Depth · {box ? `${box[2]} mm as fitted by default` : depth === null ? 'unknown' : `${depth} mm`}</div>
+      <div>Rear outline · {body || box ? 'available' : 'unknown'}</div>
+      <div>Source · {part.review} {source && /^https?:\/\//i.test(source) ? <a href={source} target="_blank" rel="noreferrer">Datasheet</a> : part.generator ? 'generic defaults' : 'unavailable'}</div>
+    </div>
+  );
+}
+
 export function Library() {
+  const view = useUi((s) => s.view);
+  const redirect = view === '3d' || view === 'schematic';
+  const [details, setDetails] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
   const [favs, setFavs] = useState(loadFavs);
@@ -36,11 +65,12 @@ export function Library() {
 
   const all = useMemo(() => [...CATALOGUE, ...customParts], [customParts]);
   const categories = useMemo(() => ['all', 'favourites', ...new Set(all.map((p) => p.category))], [all]);
-  const q = query.trim().toLowerCase();
+  const term = normalise(query);
+  const q = aliases.get(term) ?? term;
   const shown = all.filter(
     (p) =>
       (category === 'all' || (category === 'favourites' ? favs.includes(p.id) : p.category === category)) &&
-      (!q || `${p.maker} ${p.model} ${p.category} ${p.description ?? ''}`.toLowerCase().includes(q)),
+      (!q || normalise(`${p.maker} ${p.model} ${p.category} ${p.description ?? ''}`).includes(q)),
   );
 
   const toggleFav = (id: string) => {
@@ -75,46 +105,62 @@ export function Library() {
       <ul className="library-list">
         {shown.map((p) => {
           const active = tool === 'place' && placing?.id === p.id;
+          const rear = p.offPanel || (!p.front.bezel && !p.front.cutouts.length && !p.front.screwHoles.length);
+          const target = redirect ? (rear ? 'rear' : 'front') : view;
+          const expanded = details.includes(p.id);
           return (
-            <li
-              key={`${p.id}@${p.version}`}
-              className={`library-item${active ? ' is-active' : ''}`}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('application/x-gpd-part', JSON.stringify({ id: p.id, version: p.version }));
-                e.dataTransfer.effectAllowed = 'copy';
-              }}
-              onClick={() =>
-                ui.set({
-                  tool: 'place',
-                  placing: { id: p.id, version: p.version },
-                  message: p.offPanel ? `Click where the ${p.model.toLowerCase()}’s wiring leaves the panel (best in the rear view). Esc to finish.` : `Click to place ${p.model}. Esc to finish.`,
-                })
-              }
-              title={p.description}
-              data-testid={`lib-${p.id}`}
-            >
-              <span className="lib-icon">
-                <Icon name={iconFor(p)} />
-              </span>
-              <span className="lib-text">
-                <span className="lib-model">{p.model}</span>
-                <span className="lib-maker">
-                  {p.maker}
-                  {p.offPanel && <span className="badge">off panel</span>}
-                  {p.review !== 'verified' && <span className="badge badge-warn">unverified</span>}
-                </span>
-              </span>
-              <button
-                className={`icon-btn fav${favs.includes(p.id) ? ' is-on' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFav(p.id);
-                }}
-                aria-label={favs.includes(p.id) ? 'Remove from favourites' : 'Add to favourites'}
-              >
-                <Icon name="star" size={14} />
-              </button>
+            <li key={`${p.id}@${p.version}`}>
+              <div className={`library-item${active ? ' is-active' : ''}`}>
+                <button
+                  className="row-main"
+                  draggable={!redirect}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('application/x-gpd-part', JSON.stringify({ id: p.id, version: p.version }));
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                  onClick={() => {
+                    setView(target);
+                    ui.set({
+                      ...(window.matchMedia('(max-width: 780px)').matches && { leftOpen: false }),
+                      wireStart: null, routeDraft: [],
+                      tool: 'place',
+                      placing: { id: p.id, version: p.version },
+                      message: p.offPanel ? `Click where the ${p.model.toLowerCase()}’s wiring leaves the panel (best in the rear view). Esc to finish.` : `Click to place ${p.model}. Esc to finish.`,
+                    });
+                  }}
+                  title={p.description}
+                  data-testid={`lib-${p.id}`}
+                >
+                  <span className="lib-icon">
+                    <Icon name={iconFor(p)} />
+                  </span>
+                  <span className="lib-text">
+                    <span className="lib-model">{p.model}</span>
+                    <span className="lib-maker">
+                      {p.maker}
+                      {p.offPanel && <span className="badge">off panel</span>}
+                      {p.review !== 'verified' && <span className="badge badge-warn">unverified</span>}
+                    </span>
+                    {bezelOnly(p) && <span className="sev-warning small">{NO_CUT}</span>}
+                    {redirect && <span className="sev-info small">Place on {rear ? 'Rear' : 'Front'}</span>}
+                  </span>
+                </button>
+                <button className="icon-btn" aria-label={`Inspect ${p.model}`} aria-expanded={expanded}
+                  onClick={() => setDetails(expanded ? details.filter((id) => id !== p.id) : [...details, p.id])}>
+                  <Icon name="info" size={14} />
+                </button>
+                <button
+                  className={`icon-btn fav${favs.includes(p.id) ? ' is-on' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFav(p.id);
+                  }}
+                  aria-label={favs.includes(p.id) ? 'Remove from favourites' : 'Add to favourites'}
+                >
+                  <Icon name="star" size={14} />
+                </button>
+              </div>
+              {expanded && <PartDetails part={p} />}
             </li>
           );
         })}
@@ -189,11 +235,11 @@ export function ObjectsTree() {
               className={`tree-item${sel.has(pp.id) ? ' is-selected' : ''}${level ? ' is-child' : ''}`}
               style={level ? { paddingLeft: 8 + 14 * level } : undefined}
               title={level ? 'Mounted to the part above' : undefined}
-              data-testid={`tree-${pp.id}`}
-              onClick={(e) => select(pp.id, e)}
             >
-              <span className="tree-label">{pp.label || part?.model || pp.part.id}</span>
-              <span className="tree-meta">{pp.label && part ? part.model : ''}</span>
+              <button className="row-main" data-testid={`tree-${pp.id}`} onClick={(e) => select(pp.id, e)}>
+                <span className="tree-label">{pp.label || part?.model || pp.part.id}</span>
+                <span className="tree-meta">{pp.label && part ? part.model : ''}</span>
+              </button>
               <button
                 className={`icon-btn${pp.locked ? ' is-on' : ''}`}
                 onClick={(e) => {
@@ -209,21 +255,27 @@ export function ObjectsTree() {
           );
         })}
         {doc.keepOuts.map((k) => (
-          <li key={k.id} className={`tree-item is-keepout${sel.has(k.id) ? ' is-selected' : ''}`} onClick={(e) => select(k.id, e)}>
-            <span className="tree-label">{k.label}</span>
-            <span className="tree-meta">keep-out</span>
+          <li key={k.id} className={`tree-item is-keepout${sel.has(k.id) ? ' is-selected' : ''}`}>
+            <button className="row-main" onClick={(e) => select(k.id, e)}>
+              <span className="tree-label">{k.label}</span>
+              <span className="tree-meta">keep-out</span>
+            </button>
           </li>
         ))}
         {doc.texts.map((t) => (
-          <li key={t.id} className={`tree-item is-text${sel.has(t.id) ? ' is-selected' : ''}`} onClick={(e) => select(t.id, e)} data-testid={`tree-${t.id}`}>
-            <span className="tree-label">{t.text || '(empty text)'}</span>
-            <span className="tree-meta">{t.layer === 'engrave' ? 'engraved text' : 'printed text'}</span>
+          <li key={t.id} className={`tree-item is-text${sel.has(t.id) ? ' is-selected' : ''}`}>
+            <button className="row-main" onClick={(e) => select(t.id, e)} data-testid={`tree-${t.id}`}>
+              <span className="tree-label">{t.text || '(empty text)'}</span>
+              <span className="tree-meta">{t.layer === 'engrave' ? 'engraved text' : 'printed text'}</span>
+            </button>
           </li>
         ))}
         {doc.dimensions.map((d) => (
-          <li key={d.id} className={`tree-item is-dimension${sel.has(d.id) ? ' is-selected' : ''}`} onClick={(e) => select(d.id, e)} data-testid={`tree-${d.id}`}>
-            <span className="tree-label">Dimension</span>
-            <span className="tree-meta">{d.kind}</span>
+          <li key={d.id} className={`tree-item is-dimension${sel.has(d.id) ? ' is-selected' : ''}`}>
+            <button className="row-main" onClick={(e) => select(d.id, e)} data-testid={`tree-${d.id}`}>
+              <span className="tree-label">Dimension</span>
+              <span className="tree-meta">{d.kind}</span>
+            </button>
           </li>
         ))}
       </ul>

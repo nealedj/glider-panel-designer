@@ -2,7 +2,11 @@
  * First run: the welcome, the three-step "first panel" walkthrough, and the New project
  * dialog (where the walkthrough's first step happens: picking a template).
  */
+import { Modal } from './Modal';
 import { useEffect, useState } from 'react';
+import { runChecks } from '../checks/checks';
+import { focusCheck } from '../editor/review';
+import { projectGeometry } from '../model/resolve';
 import { TEMPLATES } from '../catalogue';
 import { COMMAND_BY_ID, createProject } from '../editor/commands';
 import { shapeBox, shapePath } from '../geom/shapes';
@@ -27,8 +31,8 @@ export function Welcome() {
     run(id);
   };
   return (
-    <div className="overlay" onMouseDown={finishWelcome}>
-      <div className="dialog wide welcome" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Welcome">
+    <Modal label="Welcome" onClose={finishWelcome}>
+      <div className="dialog wide welcome">
         <header className="panel-head">
           <h2>Welcome</h2>
           <button className="icon-btn" onClick={finishWelcome} aria-label="Close">
@@ -44,7 +48,7 @@ export function Welcome() {
           <div className="welcome-choices">
             <button className="welcome-choice is-primary" onClick={() => choose('help.walkthrough')} data-testid="welcome-walkthrough">
               <strong>Make your first panel</strong>
-              <span>Three steps: pick a template, place instruments, check and export.</span>
+              <span>Three steps: pick a template, place instruments, inspect a warning and save a draft.</span>
             </button>
             <button className="welcome-choice" onClick={() => choose('file.sample')}>
               <strong>Explore the sample</strong>
@@ -52,22 +56,22 @@ export function Welcome() {
             </button>
             <button className="welcome-choice" onClick={() => choose('file.sample-pik20d')}>
               <strong>Open the PIK-20D example</strong>
-              <span>A PIK-20D T-panel with rear layout, breakers, switches and wiring.</span>
+              <span>Work in progress with example wiring faults and dimensions to verify. Use Checks to investigate.</span>
             </button>
           </div>
           <p className="muted small">
-            Press <kbd>?</kbd> for every shortcut, <kbd>Ctrl K</kbd> for any command. Help › Welcome screen brings this back.
+            Find current key bindings in Help › Keyboard shortcuts. Open the command palette to search commands.
           </p>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
 const STEPS: { title: string; body: React.ReactNode; action?: { label: string; id: string } }[] = [
   {
     title: 'Pick a panel template',
-    body: 'Start a new project on your glider’s panel shape. Make your own from a photo or scan in the Template tab.',
+    body: 'Start a new project on your glider’s panel shape. You can also create a template from a photo or scan.',
     action: { label: 'Choose a template…', id: 'file.new' },
   },
   {
@@ -79,10 +83,10 @@ const STEPS: { title: string; body: React.ReactNode; action?: { label: string; i
     ),
   },
   {
-    title: 'Check, then export',
+    title: 'Inspect a warning and save a draft',
     body: (
       <>
-        The <b>Checks</b> panel on the right lists problems; click one to zoom to it. Then export a cut file or a printable 1:1 template.
+        Open a warning in <b>Checks</b>. Compare the drawing and instrument measurements before cutting. Save an editable JSON backup.
       </>
     ),
     action: { label: 'Export…', id: 'file.export' },
@@ -97,6 +101,7 @@ export function Walkthrough() {
     if (w?.step === 2 && doc.parts.length > w.parts0) ui.set({ walkthrough: { ...w, step: 3 } });
   }, [w, doc.parts.length]);
   if (!w) return null;
+  const warning = runChecks(doc, projectGeometry(doc)).find((r) => r.severity === 'warning');
   const close = () => ui.set({ walkthrough: null });
   return (
     <section className="walkthrough" aria-label="First panel walkthrough" data-testid="walkthrough">
@@ -115,6 +120,15 @@ export function Walkthrough() {
               {i + 1 === w.step && (
                 <>
                   <p>{s.body}</p>
+                  {i === 2 && (
+                    <div className="walk-review">
+                      {w.reviewed ? <p>Reviewed · {w.reviewed}</p> : warning ?
+                        <button className="btn primary small" onClick={() => focusCheck(warning)}>Inspect warning</button> :
+                        <button className="btn ghost small" onClick={() => ui.set({ walkthrough: { ...w, reviewed: 'No warnings open', step: w.saved ? 4 : 3 } })}>Review checks · no warnings</button>}
+                      {w.saved ? <p>Project saved · JSON backup</p> :
+                        <button className="btn ghost small" onClick={() => run('file.save')}>Save draft</button>}
+                    </div>
+                  )}
                   {s.action && (
                     <button className="btn primary small" onClick={() => run(s.action!.id)}>
                       {s.action.label}
@@ -129,7 +143,7 @@ export function Walkthrough() {
       {w.step === 4 && (
         <div className="walk-done">
           <p>
-            That’s a first panel. Next: <kbd>V</kbd> flips to the rear to check depth and stacking, <kbd>W</kbd> wires pins together and builds the schematic, and <kbd>?</kbd> lists every shortcut.
+            Project saved · JSON backup downloaded. Review depth and stacking in Rear, then connect pins and ports in Schematic.
           </p>
           <button className="btn ghost small" onClick={close}>
             Close
@@ -172,17 +186,8 @@ function NewProjectBody() {
   const create = () => chosen && createProject({ name, registration, gliderType, template: chosen.source });
   const hasWork = docs.doc.parts.length > 0;
   return (
-    <div className="overlay" onMouseDown={close}>
-      <div
-        className="dialog wide"
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') close();
-          e.stopPropagation();
-        }}
-        role="dialog"
-        aria-label="New project"
-      >
+    <Modal label="New project" onClose={close}>
+      <div className="dialog wide">
         <header className="panel-head">
           <h2>New project</h2>
           <button className="icon-btn" onClick={close} aria-label="Close">
@@ -190,6 +195,7 @@ function NewProjectBody() {
           </button>
         </header>
         <div className="pad">
+          <button className="btn ghost small" onClick={() => { close(); run('view.template'); run('template.new'); }}>Create from photo or scan</button>
           <span className="field-label">Panel template</span>
           <ul className="template-choices" role="radiogroup" aria-label="Panel template">
             {choices.map((c) => (
@@ -213,7 +219,7 @@ function NewProjectBody() {
           <div className="field-row">
             <label className="field">
               <span className="field-label">Project name</span>
-              <input value={name} placeholder="Untitled panel" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} autoFocus data-testid="new-name" />
+              <input value={name} placeholder="Untitled panel" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} data-initial-focus data-testid="new-name" />
             </label>
             <label className="field">
               <span className="field-label">Registration</span>
@@ -235,7 +241,7 @@ function NewProjectBody() {
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 

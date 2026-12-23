@@ -20,7 +20,8 @@ test('review a product against its sources and export it for the catalogue', asy
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Catalogue review' }).click();
   await page.getByTestId('review-open').setInputFiles(FIXTURE);
   await expect(page.getByTestId('review-summary')).toContainText('0 of 3 reviewed');
   await expect(page.getByTestId('review-summary')).toContainText('Reference panel 0/1');
@@ -71,7 +72,8 @@ test('review a product against its sources and export it for the catalogue', asy
 
   // Decisions survive a reload.
   await page.reload();
-  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Tools', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Catalogue review' }).click();
   await expect(page.getByTestId('review-summary')).toContainText('1 of 3 reviewed');
 
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('review-export').click()]);
