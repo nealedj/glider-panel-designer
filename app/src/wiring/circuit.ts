@@ -217,8 +217,8 @@ function compute(doc: Project): Analysis {
     // Unconnected supply or ground pins.
     if (!wiringStarted) toWire.add(id);
     else {
-      for (const t of supply) if (!adj.has(t.key)) results.push(err(`unpowered:${t.key}`, 'electrical', `${t.label}: power pin not connected`, [id]));
-      for (const t of ground) if (!adj.has(t.key)) results.push(err(`ungrounded:${t.key}`, 'electrical', `${t.label}: ground pin not connected`, [id]));
+      for (const t of supply) if (!adj.has(t.key)) results.push({ ...err(`unpowered:${t.key}`, 'electrical', `${t.label}: power pin not connected`, [id]), terminal: t.key });
+      for (const t of ground) if (!adj.has(t.key)) results.push({ ...err(`ungrounded:${t.key}`, 'electrical', `${t.label}: ground pin not connected`, [id]), terminal: t.key });
     }
     if (supply.some((t) => adj.has(t.key)) && !reachedSupply && hasBattery) results.push(warn(`nopath:${id}`, 'electrical', `${name(id)}: no wired path from the battery to its power pin`, [id]));
     if (reachedSupply && !feed.devices.length) results.push(err(`nofuse:${id}`, 'electrical', `${name(id)}: the power path from the battery has no fuse or breaker`, [id]));
@@ -341,11 +341,11 @@ function compute(doc: Project): Analysis {
     const g = geometry.get(t.partId) as PartGeometry;
     if (g.part.category === 'pneumatic') continue;
     if (!plumbingStarted) toPlumb.add(t.partId);
-    else results.push(warn(`port:${t.key}`, 'pneumatic', `${t.label} (${t.port!.kind}) is not connected`, [t.partId]));
+    else results.push({ ...warn(`port:${t.key}`, 'pneumatic', `${t.label} (${t.port!.kind}) is not connected`, [t.partId]), terminal: t.key });
   }
   const plural = (n: number) => `${n} part${n === 1 ? '' : 's'}`;
-  if (toWire.size) results.push(info('wiring:todo', 'electrical', `Wiring not started: ${plural(toWire.size)} with power pins to connect (Wire tool, W)`, [...toWire]));
-  if (toPlumb.size) results.push(info('tubing:todo', 'pneumatic', `Tubing not started: ${plural(toPlumb.size)} with pressure ports to connect (Wire tool, W)`, [...toPlumb]));
+  if (toWire.size) results.push(info('wiring:todo', 'electrical', `Wiring not started: ${plural(toWire.size)} with power pins to connect (Wire)`, [...toWire]));
+  if (toPlumb.size) results.push(info('tubing:todo', 'pneumatic', `Tubing not started: ${plural(toPlumb.size)} with pressure ports to connect (Connect tube)`, [...toPlumb]));
 
   // ---- lengths and endurance
   const est = [...calcs.values()].filter((c) => c.length?.estimated);

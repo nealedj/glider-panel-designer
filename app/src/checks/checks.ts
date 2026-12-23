@@ -20,6 +20,7 @@ export interface CheckResult {
   message: string;
   ids: string[];
   box?: Box;
+  terminal?: string;
 }
 
 let last: { doc: Project; geometry: Map<string, PartGeometry>; results: CheckResult[] } | null = null;
@@ -55,7 +56,7 @@ function computeChecks(doc: Project, geometry: Map<string, PartGeometry>): Check
       key: `unverified:${partId}`,
       severity: 'warning',
       area: 'data',
-      message: `${e.model} (${e.ids.length}×) uses unverified catalogue values`,
+      message: `${e.model} (${e.ids.length}×) uses unverified catalogue values. Measure the cutout, fixings and depth on the actual part.`,
       ids: e.ids,
     });
   }

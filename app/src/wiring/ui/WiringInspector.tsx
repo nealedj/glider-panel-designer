@@ -2,6 +2,7 @@
  * Properties of a selected wire or tube, or a route: identity, size (automatic or fixed),
  * colour, what it carries, its length and voltage drop, and its protection.
  */
+import { projectGeometry } from '../../model/resolve';
 import { setPartFields } from '../../editor/actions';
 import type { Project, Route, Wire } from '../../model/schema';
 import { LengthField, NumberField, TextField } from '../../ui/Field';
@@ -27,6 +28,9 @@ export function WireInspector({ doc, w }: { doc: Project; w: Wire }) {
   const net = doc.nets.find((n) => n.id === w.net);
   const from = a.terms.get(keyOf(w.from));
   const to = a.terms.get(keyOf(w.to));
+  const geometry = projectGeometry(doc);
+  const unknownLoad = a.loads.some((load) => load.currentA === null && (load.feed.includes(w.id) || load.ret.includes(w.id)));
+  const depthMissing = [from, to].some((t) => t && !t.offPanel && geometry.get(t.partId)?.z1 === null);
   const tube = !!w.tubeBoreMm || 'port' in w.from;
   const units = doc.settings.units;
   return (
@@ -86,12 +90,13 @@ export function WireInspector({ doc, w }: { doc: Project; w: Wire }) {
           <dt>Length</dt>
           <dd>
             {c?.length ? `${formatLength(c.length.mm, units, units === 'metric' ? 0 : 1)}${c.length.estimated ? ' (straight-line estimate)' : !w.route && w.via?.length ? ' (through its guide points)' : ''}` : '—'}
+            {depthMissing && <span className="badge badge-warn">unknown depth · uses front of body</span>}
             {c?.length?.missingOffPanel && <span className="badge badge-warn">off-panel run not set</span>}
           </dd>
           {!tube && (
             <>
               <dt>Current</dt>
-              <dd>{c ? `${c.currentA.toFixed(2)} A` : '—'}</dd>
+              <dd>{c ? `${c.currentA.toFixed(2)} A` : '—'}{unknownLoad && <span className="badge badge-warn">unknown load counted as 0 A</span>}</dd>
               <dt>Rating</dt>
               <dd>{c?.sizeMm2 ? `${c.ampacityA} A (${doc.settings.wireTempRatingC} °C wire, in a bundle)` : '—'}</dd>
               <dt>Drop</dt>
@@ -102,6 +107,7 @@ export function WireInspector({ doc, w }: { doc: Project; w: Wire }) {
           )}
         </dl>
         <label className="field">
+          <span className="muted small">Includes {formatLength(doc.settings.endAllowanceMm, units)} per end. {tube ? '' : 'Bundle rating and voltage drop use FAA AC 43.13-1B tables 11-9 and 11-6. Unknown loads count as 0 A.'}</span>
           <span className="field-label">Route</span>
           <select value={w.route ?? ''} onChange={(e) => assignRoute([w.id], e.target.value || null)} data-testid="insp-wire-route">
             <option value="">{w.via?.length ? 'None (through its guide points)' : 'None (straight-line estimate)'}</option>

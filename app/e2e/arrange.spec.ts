@@ -3,6 +3,7 @@
  * each from the menus or palette and each one undoable step.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type Doc = { parts: { id: string; x: number; y: number }[] };
 type Gpd = { gpd: { docs: { doc: Doc; undo: () => void }; ui: { set: (s: object) => void; state: { message: string } } } };
@@ -10,12 +11,6 @@ type Gpd = { gpd: { docs: { doc: Doc; undo: () => void }; ui: { set: (s: object)
 const getDoc = (page: Page) => page.evaluate(() => (window as unknown as Gpd).gpd.docs.doc);
 const part = async (page: Page, id: string) => (await getDoc(page)).parts.find((p) => p.id === id)!;
 const select = (page: Page, ids: string[]) => page.evaluate((s) => (window as unknown as Gpd).gpd.ui.set({ selection: s }), ids);
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 let errors: string[] = [];
 

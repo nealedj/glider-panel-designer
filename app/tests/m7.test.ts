@@ -85,8 +85,8 @@ describe('open pins before any wiring', () => {
   it('are one note each for wiring and tubing, not an error per pin', () => {
     const r = checks(unwired);
     expect(r.filter((x) => x.severity === 'error')).toEqual([]);
-    expect(r.find((x) => x.key === 'wiring:todo')?.message).toBe('Wiring not started: 5 parts with power pins to connect (Wire tool, W)');
-    expect(r.find((x) => x.key === 'tubing:todo')?.message).toBe('Tubing not started: 3 parts with pressure ports to connect (Wire tool, W)');
+    expect(r.find((x) => x.key === 'wiring:todo')?.message).toBe('Wiring not started: 5 parts with power pins to connect (Wire)');
+    expect(r.find((x) => x.key === 'tubing:todo')?.message).toBe('Tubing not started: 3 parts with pressure ports to connect (Connect tube)');
   });
 
   it('become errors once wiring has started', () => {

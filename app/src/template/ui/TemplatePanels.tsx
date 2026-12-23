@@ -3,6 +3,8 @@
  * with their tools and results (right).
  */
 import { useEffect, useMemo, useState } from 'react';
+import { COMMAND_BY_ID } from '../../editor/commands';
+import { usePrefs } from '../../store/prefs';
 import { TEMPLATES } from '../../catalogue';
 import { downloadFile } from '../../util/download';
 import { Project, type PanelTemplate } from '../../model/schema';
@@ -223,9 +225,11 @@ export function TemplateRight() {
 }
 
 function ToolButton({ tool, label, hint }: { tool: TplTool; label: string; hint?: string }) {
+  usePrefs((p) => p.keymap);
+  const shortcut = COMMAND_BY_ID.get(`template.tool-${tool}`)?.shortcut;
   const cur = useTplUi((s) => s.tool);
   return (
-    <button className={`tool-btn small${cur === tool ? ' is-active' : ''}`} title={hint} onClick={() => tplUi.set({ tool, pending: [], rim: null })} data-testid={`tpl-tool-${tool}`}>
+    <button className={`tool-btn small${cur === tool ? ' is-active' : ''}`} title={shortcut ? `${hint ?? label} (${shortcut})` : hint} onClick={() => tplUi.set({ tool, pending: [], rim: null })} data-testid={`tpl-tool-${tool}`}>
       {label}
     </button>
   );
@@ -479,10 +483,10 @@ function OutlineStep({ d }: { d: TemplateDraft }) {
     <>
       <p className="small">Click inside the panel with the wand for a suggested outline, or draw one. Then drag vertices to the true edge; drag an edge’s ◆ to make it an arc (Alt-click ◆ straightens it); double-click an edge to add a vertex; Delete removes one.</p>
       <div className="tool-grid">
-        <ToolButton tool="wand" label="Wand" hint="Click inside the panel (W)" />
-        <ToolButton tool="outline" label="Draw" hint="Click points; click the first to close (O)" />
-        <ToolButton tool="select" label="Edit" hint="Drag vertices and arcs (S)" />
-        <ToolButton tool="datum" label="Datum" hint="Click two points along an edge, left then right: the origin goes halfway, the x axis along them. Shift-click moves the origin only (D)" />
+        <ToolButton tool="wand" label="Wand" hint="Click inside the panel" />
+        <ToolButton tool="outline" label="Draw" hint="Click points; click the first to close" />
+        <ToolButton tool="select" label="Edit" hint="Drag vertices and arcs" />
+        <ToolButton tool="datum" label="Datum" hint="Click two points along an edge, left then right: the origin goes halfway, the x axis along them. Shift-click moves the origin only" />
       </div>
       <div className="field-row">
         <NumberField label="Wand colour tolerance" value={tol} unit="" parse={(s) => (Number(s) > 0 ? Math.min(120, Number(s)) : null)} onCommit={(v) => tplUi.set({ wandTolerance: v })} testId="tpl-wand-tol" />
@@ -510,10 +514,10 @@ function FeaturesStep({ d }: { d: TemplateDraft }) {
   return (
     <>
       <div className="tool-grid">
-        <ToolButton tool="select" label="Select" hint="Select and drag features (S)" />
-        <ToolButton tool="bend" label="Bend line" hint="Click both ends of the fold (B)" />
-        <ToolButton tool="fixing" label="Fixing hole" hint="Click each fixing hole’s centre (H)" />
-        <ToolButton tool="keepout" label="Keep-out" hint="Drag a zone where nothing may be cut (K)" />
+        <ToolButton tool="select" label="Select" hint="Select and drag features" />
+        <ToolButton tool="bend" label="Bend line" hint="Click both ends of the fold" />
+        <ToolButton tool="fixing" label="Fixing hole" hint="Click each fixing hole’s centre" />
+        <ToolButton tool="keepout" label="Keep-out" hint="Drag a zone where nothing may be cut" />
       </div>
       <LengthField label="Fixing hole diameter" mm={fixingD} units={units} onCommit={(v) => v > 0 && tplUi.set({ fixingD: v })} />
       {sel && <SelectionEditor d={d} />}
@@ -619,7 +623,7 @@ function AccuracyStep({ d }: { d: TemplateDraft }) {
       )}
       <h3 className="sub-head">Check spans</h3>
       <p className="small">Measure a few spans on the real panel or template with a rule, click their ends here and enter what you measured. Each should agree within the estimated error.</p>
-      <ToolButton tool="check" label="Add a check span" hint="Click both ends (C)" />
+      <ToolButton tool="check" label="Add a check span" hint="Click both ends" />
       {tool === 'check' && span !== null && (
         <div className="tpl-form" data-testid="tpl-check-form">
           <p className="small">

@@ -36,8 +36,23 @@ npm run gen        # regenerate schemas/ and generic catalogue parts
 npm run showcase   # record the 60 s showcase video (needs ffmpeg) to test-results/showcase/
 ```
 
-The first visit shows a welcome and a three-step first-panel walkthrough; `?` lists every
-shortcut. File › Open PIK-20D example project opens the PIK-20D re-panel this tool was built for.
+## First panel
+
+Start with the small sample or choose File › New project. Choose **Create from photo
+or scan** to trace a panel. Tools › Template editor reopens your draft library.
+The PIK-20D example is a work in progress with open wiring faults.
+
+Inspect a part in the library to check its source and dimensions. Select a warning
+in Checks to see what needs measuring. Selecting an open pin centres it in
+Schematic. File › Export lists the checks, missing inputs and parts without cuts
+before offering review, fabrication, wiring and parts-list formats.
+
+The browser saves edits locally. **Save project** downloads an editable JSON backup.
+Share links open independent copies. Help › Keyboard shortcuts lists the current
+bindings. Maintainers can open Tools › Catalogue review to check discovery candidates.
+
+See [Builder walkthroughs](docs/design-review-validation.md) for usability tasks
+and the corresponding automated checks.
 
 See `CLAUDE.md` for the repo layout and working rules, and `docs/adr/` for design decisions.
 

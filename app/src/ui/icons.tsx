@@ -27,6 +27,7 @@ const paths: Record<string, string> = {
   text: 'M4 5V3h12v2M10 3v14M7.5 17h5',
   dimension: 'M2 6v8M18 6v8M2 10h16M2 10l3-2M2 10l3 2M18 10l-3-2M18 10l-3 2',
   export: 'M10 3v10M6 9l4 4 4-4M3 14v3h14v-3',
+  tube: 'M2 4h6v5a3 3 0 0 0 6 0V4h4M2 8h2v1a7 7 0 0 0 14 0V8',
   wire: 'M3 15c3 0 3-10 7-10s4 10 7 10M3 15h0M17 15h0',
   route: 'M3 16l4-8 6 3 4-8',
   share: 'M8 12l4-4M7 9.5L5.5 11a2.8 2.8 0 004 4L11 13.5M13 10.5l1.5-1.5a2.8 2.8 0 00-4-4L9 6.5',

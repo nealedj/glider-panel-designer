@@ -58,7 +58,7 @@ export const dialogs = {
 /** Switch view. The rear view mirrors x about the same centre, so the panel stays put on screen. */
 export function setView(view: ViewName) {
   if (view === ui.state.view) return;
-  ui.set({ view, stack: null, tool: ui.state.tool === 'place' ? 'select' : ui.state.tool, message: '' });
+  ui.set({ view, stack: null, tool: 'select', placing: null, wireStart: null, routeDraft: [], pinFocus: null, message: '' });
 }
 
 /** Rear view: select the next part in the stack under the last click. */
@@ -70,7 +70,7 @@ function cycleStack() {
 }
 
 function setTool(tool: Tool) {
-  ui.set({ tool, placing: tool === 'place' ? ui.state.placing : null, message: '' });
+  ui.set({ tool, wireStart: null, routeDraft: [], pinFocus: null, placing: tool === 'place' ? ui.state.placing : null, message: '' });
 }
 
 export function fitAll() {
@@ -101,8 +101,10 @@ export async function runExport(kind: ExportKind, overridden = false) {
   try {
     const file = await ex.buildExport(kind, docs.doc, { overridden });
     ex.downloadFile(file);
-    ui.set({ message: `Exported ${file.name}${overridden ? ' (errors overridden and stamped)' : ''}` });
-    walkthroughEvent('exported');
+    if (kind === 'project-json') {
+      ui.set({ message: `Project saved · ${file.name} (downloaded backup)` });
+      walkthroughEvent('saved');
+    } else ui.set({ message: `Exported ${file.name}${overridden ? ' (errors overridden and stamped)' : ''}` });
   } catch (e) {
     ui.set({ message: `Export failed: ${(e as Error).message}` });
   }
@@ -163,11 +165,11 @@ export function createProject(fields: { name: string; registration: string; glid
 }
 
 /** The first-panel walkthrough moves on when the user does each step's action. */
-export function walkthroughEvent(e: 'created' | 'exported') {
+export function walkthroughEvent(e: 'created' | 'saved') {
   const w = ui.state.walkthrough;
   if (!w) return;
   if (e === 'created' && w.step === 1) ui.set({ walkthrough: { step: 2, parts0: docs.doc.parts.length } });
-  if (e === 'exported' && w.step === 3) ui.set({ walkthrough: { ...w, step: 4 } });
+  if (e === 'saved' && w.step === 3) ui.set({ walkthrough: { ...w, saved: true, step: w.reviewed ? 4 : 3 } });
 }
 
 function setTheme(choice: ThemeChoice) {
@@ -182,16 +184,16 @@ export const COMMANDS: CommandDef[] = [
   { id: 'file.new', label: 'New project…', group: 'File', run: () => ui.set({ newOpen: true }) },
   { id: 'file.sample', label: 'Open sample project', group: 'File', run: () => void openBuiltIn(sampleProject(), 'the sample project') },
   { id: 'file.sample-wiring', label: 'Open wiring sample project', group: 'File', run: () => void openBuiltIn(wiringSampleProject(), 'the wiring sample') },
-  { id: 'file.sample-pik20d', label: 'Open PIK-20D example project', group: 'File', run: () => void openBuiltIn(pik20dProject(), 'the PIK-20D example') },
+  { id: 'file.sample-pik20d', label: 'Open PIK-20D example project (work in progress with faults)', group: 'File', run: () => void openBuiltIn(pik20dProject(), 'the PIK-20D example') },
   { id: 'file.recover', label: 'Recover earlier work…', group: 'File', run: () => ui.set({ recoverOpen: true }) },
   { id: 'file.open', label: 'Open project file…', group: 'File', shortcut: 'Ctrl+O', run: openFile },
   { id: 'file.save', label: 'Save project file', group: 'File', shortcut: 'Ctrl+S', run: () => void runExport('project-json') },
   { id: 'file.export', label: 'Export…', group: 'File', shortcut: 'Ctrl+E', run: () => ui.set({ exportOpen: true }) },
   { id: 'file.share', label: 'Share link…', group: 'File', run: () => ui.set({ shareOpen: true }) },
   { id: 'file.restore-before-link', label: 'Restore work from before a share link', group: 'File', run: () => void restoreBeforeLink() },
-  { id: 'export.cut-svg', label: 'Export cut file (SVG)', group: 'File', run: () => void runExport('cut-svg') },
-  { id: 'export.cut-dxf', label: 'Export cut file (DXF)', group: 'File', run: () => void runExport('cut-dxf') },
-  { id: 'export.template-pdf', label: 'Export printable template (PDF)', group: 'File', run: () => void runExport('template-pdf') },
+  { id: 'export.cut-svg', label: 'Export cut file (SVG)', group: 'File', run: () => ui.set({ exportOpen: true }) },
+  { id: 'export.cut-dxf', label: 'Export cut file (DXF)', group: 'File', run: () => ui.set({ exportOpen: true }) },
+  { id: 'export.template-pdf', label: 'Export printable template (PDF)', group: 'File', run: () => ui.set({ exportOpen: true }) },
   { id: 'export.render-png', label: 'Export front render (PNG)', group: 'File', run: () => void runExport('render-png') },
   { id: 'export.render-pdf', label: 'Export front render (PDF)', group: 'File', run: () => void runExport('render-pdf') },
   { id: 'export.rear-pdf', label: 'Export rear layout (PDF)', group: 'File', run: () => void runExport('rear-pdf') },
@@ -216,7 +218,7 @@ export const COMMANDS: CommandDef[] = [
     group: 'Edit',
     shortcut: 'Escape',
     run: () =>
-      ui.set({ tool: 'select', placing: null, wireStart: null, routeDraft: [], selection: ui.state.tool === 'select' ? [] : ui.state.selection, paletteOpen: false, shortcutsOpen: false, exportOpen: false, shareOpen: false, message: '' }),
+      ui.set({ tool: 'select', placing: null, wireStart: null, routeDraft: [], pinFocus: null, selection: ui.state.tool === 'select' ? [] : ui.state.selection, paletteOpen: false, shortcutsOpen: false, exportOpen: false, shareOpen: false, message: '' }),
   },
 
   { id: 'arrange.rotate', label: 'Rotate 90°', group: 'Arrange', shortcut: 'R', run: () => rotateSelection(90), enabled: hasSelection },
@@ -246,7 +248,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'arrange.centre', label: 'Centre on panel', group: 'Arrange', run: () => centreOnPanel('both'), enabled: hasSelection },
   { id: 'arrange.centre-x', label: 'Centre across, on the centreline', group: 'Arrange', run: () => centreOnPanel('x'), enabled: hasSelection },
   { id: 'arrange.centre-y', label: 'Centre up and down, on the panel face', group: 'Arrange', run: () => centreOnPanel('y'), enabled: hasSelection },
-  { id: 'arrange.auto', label: 'Auto-arrange in rows…', group: 'Arrange', run: () => dialogs.openArrange(), enabled: hasSelection },
+  { id: 'arrange.auto', label: 'Auto-arrange selection in rows…', group: 'Arrange', run: () => dialogs.openArrange(), enabled: hasSelection },
   { id: 'arrange.mirror', label: 'Mirror copy about centreline', group: 'Arrange', run: mirrorCopy, enabled: hasSelection },
   { id: 'arrange.lock', label: 'Lock / unlock', group: 'Arrange', run: toggleLock, enabled: () => docs.doc.parts.some((p) => ui.state.selection.includes(p.id)) },
   { id: 'arrange.detach', label: 'Detach from parent part', group: 'Arrange', run: detachSelection, enabled: () => docs.doc.parts.some((p) => p.mountedTo && ui.state.selection.includes(p.id)) },
@@ -254,10 +256,10 @@ export const COMMANDS: CommandDef[] = [
   { id: 'arrange.circular-array', label: 'Circular array…', group: 'Arrange', run: () => dialogs.openArray('circular'), enabled: hasSelection },
 
   { id: 'tool.select', label: 'Select tool', group: 'Tools', shortcut: 'S', run: () => setTool('select') },
-  { id: 'tool.move', label: 'Move by base point', group: 'Tools', shortcut: 'M', run: () => (hasSelection() ? setTool('move') : ui.set({ message: 'Select something to move first' })) },
+  { id: 'tool.move', label: 'Move by point', group: 'Tools', shortcut: 'M', enabled: hasSelection, run: () => setTool('move') },
   { id: 'tool.measure', label: 'Measure tool', group: 'Tools', shortcut: 'Shift+M', run: () => setTool('measure') },
-  { id: 'tool.keepout', label: 'Keep-out tool', group: 'Tools', shortcut: 'K', run: () => setTool('keepout') },
-  { id: 'tool.text', label: 'Text tool', group: 'Tools', shortcut: 'T', run: () => setTool('text') },
+  { id: 'tool.keepout', label: 'Keep-out tool', views: ['front'], group: 'Tools', shortcut: 'K', run: () => setTool('keepout') },
+  { id: 'tool.text', label: 'Text tool', views: ['front'], group: 'Tools', shortcut: 'T', run: () => setTool('text') },
   {
     id: 'tool.wire',
     label: 'Wire tool (pin to pin, port to port)',
@@ -294,11 +296,22 @@ export const COMMANDS: CommandDef[] = [
     id: 'wiring.straighten',
     label: 'Straighten selected wires (remove guide points)',
     group: 'Arrange',
-    views: ['rear', 'schematic', '3d'],
+    views: ['rear', 'schematic'],
     run: () => straightenWires(selectedWires()),
     enabled: () => selectedWires().some((id) => docs.doc.wires.find((w) => w.id === id)?.via?.length),
   },
   { id: 'wiring.take-off-route', label: 'Take selected wires off their route', group: 'Arrange', views: ['rear', 'schematic'], run: () => assignRoute(selectedWires(), null), enabled: () => selectedWires().some((id) => docs.doc.wires.find((w) => w.id === id)?.route) },
+  { id: 'view.review', label: 'Catalogue review', group: 'Tools', views: 'all', run: () => setView('review') },
+  { id: 'view.checks', label: 'Review design', group: 'Tools', views: 'all', run: () => {
+    if (['template', 'review'].includes(ui.state.view)) setView('front');
+    ui.set({ rightOpen: true, ...(window.innerWidth <= 780 && { leftOpen: false }) });
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.check-list button')?.focus());
+  } },
+  { id: 'schematic.fit', label: 'Fit schematic', group: 'View', views: ['schematic'], shortcut: 'F', run: () => ui.set((s) => ({ schematicFit: s.schematicFit + 1 })) },
+  { id: 'tool.tube', label: 'Connect tube', group: 'Tools', views: ['front', 'rear', 'schematic'], run: () => {
+    COMMAND_BY_ID.get('tool.wire')!.run();
+    ui.set({ message: 'Click a pressure port, then the port it connects to' });
+  } },
   { id: 'view.schematic', label: 'Schematic view', group: 'View', views: 'all', run: () => setView('schematic') },
   { id: 'view.3d', label: '3D view', group: 'View', views: 'all', run: () => setView('3d') },
   { id: 'view3d.front', label: '3D: look from the front', group: 'View', shortcut: '1', views: ['3d'], run: () => camera3d('front') },
@@ -306,7 +319,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'view3d.iso', label: '3D: look from above and behind', group: 'View', shortcut: '3', views: ['3d'], run: () => camera3d('iso') },
   { id: 'view3d.fit', label: '3D: fit the panel in view', group: 'View', shortcut: 'F', views: ['3d'], run: () => camera3d('fit') },
   { id: 'schematic.reset', label: 'Reset schematic layout', group: 'View', views: ['schematic'], run: resetSchematic, enabled: () => docs.doc.parts.some((p) => p.schematic) },
-  { id: 'tool.dimension', label: 'Dimension tool', group: 'Tools', shortcut: 'D', run: () => setTool('dimension') },
+  { id: 'tool.dimension', label: 'Dimension tool', views: ['front'], group: 'Tools', shortcut: 'D', run: () => setTool('dimension') },
 
   {
     id: 'view.clear-guides',
@@ -315,11 +328,11 @@ export const COMMANDS: CommandDef[] = [
     run: () => docs.dispatch('Clear guides', docs.doc.guides.map((g) => ({ op: 'remove', coll: 'guides', id: g.id }))),
     enabled: () => docs.doc.guides.length > 0,
   },
-  { id: 'view.front', label: 'Front view', group: 'View', run: () => setView('front') },
-  { id: 'view.rear', label: 'Rear view', group: 'View', run: () => setView('rear') },
+  { id: 'view.front', views: 'all', label: 'Front view', group: 'View', run: () => setView('front') },
+  { id: 'view.rear', views: 'all', label: 'Rear view', group: 'View', run: () => setView('rear') },
   { id: 'view.flip', label: 'Flip front / rear', group: 'View', shortcut: 'V', run: () => setView(ui.state.view === 'rear' ? 'front' : 'rear') },
   { id: 'view.cycle-stack', label: 'Cycle through stacked parts', group: 'View', shortcut: 'Tab', run: cycleStack, enabled: () => ui.state.view === 'rear' && (ui.state.stack?.ids.length ?? 0) > 1 },
-  { id: 'view.clear-depth-clip', label: 'Show all depths', group: 'View', run: () => ui.set({ depthClip: null }), enabled: () => ui.state.depthClip !== null },
+  { id: 'view.clear-depth-clip', views: ['rear'], label: 'Show all depths', group: 'View', run: () => ui.set({ depthClip: null }), enabled: () => ui.state.depthClip !== null },
   { id: 'view.fit', label: 'Zoom to fit', group: 'View', shortcut: 'F', run: fitAll },
   { id: 'view.fit-selection', label: 'Zoom to selection', group: 'View', shortcut: 'Shift+F', run: fitSelection, enabled: hasSelection },
   { id: 'view.zoom-in', label: 'Zoom in', group: 'View', shortcut: '=', run: () => ui.set({ zoom: Math.min(80, ui.state.zoom * 1.25) }) },
@@ -329,7 +342,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'view.theme-system', label: 'Theme: follow system setting', group: 'View', run: () => setTheme('system'), enabled: () => prefs.state.theme !== 'system' },
   { id: 'view.palette', label: 'Command palette', group: 'View', shortcut: 'Ctrl+K', run: () => ui.set({ paletteOpen: true }) },
   { id: 'help.shortcuts', label: 'Keyboard shortcuts', group: 'Help', shortcut: '?', run: () => ui.set({ shortcutsOpen: true }) },
-  { id: 'help.walkthrough', label: 'First panel walkthrough', group: 'Help', run: () => ui.set({ walkthrough: { step: 1, parts0: docs.doc.parts.length }, welcomeOpen: false }) },
+  { id: 'help.walkthrough', label: 'First panel walkthrough', group: 'Help', run: () => { setView('front'); ui.set({ walkthrough: { step: 1, parts0: docs.doc.parts.length }, welcomeOpen: false }); } },
   { id: 'help.welcome', label: 'Welcome screen', group: 'Help', run: () => ui.set({ welcomeOpen: true }) },
   ...templateCommands(),
 ];
@@ -360,7 +373,7 @@ export function eventShortcut(e: KeyboardEvent): string {
 }
 
 /** Commands whose shortcuts work in every view. */
-const GLOBAL = new Set(['file.new', 'file.sample', 'file.sample-wiring', 'file.sample-pik20d', 'file.open', 'file.save', 'file.export', 'file.share', 'file.recover', 'view.units', 'view.theme', 'view.theme-system', 'view.palette', 'help.shortcuts', 'help.walkthrough', 'help.welcome']);
+const GLOBAL = new Set(['view.units', 'view.theme', 'view.theme-system', 'view.palette', 'help.shortcuts', 'help.walkthrough', 'help.welcome']);
 
 // ---------------------------------------------------------------- key bindings
 
@@ -409,10 +422,10 @@ export function bindShortcut(id: string, shortcut: string | null) {
 /** Panel-editor commands that also make sense in the schematic. */
 const SCHEMATIC_TOO = new Set(['edit.undo', 'edit.redo', 'edit.redo-y', 'edit.delete', 'edit.delete-bs', 'edit.deselect', 'tool.select', 'view.flip']);
 
-function activeIn(c: CommandDef, view: ViewName): boolean {
-  if (GLOBAL.has(c.id) || c.views === 'all') return true;
+export function activeIn(c: CommandDef, view: ViewName): boolean {
+  if (c.group === 'File' || GLOBAL.has(c.id) || c.views === 'all') return true;
   if (c.views) return c.views.includes(view);
-  return view === 'front' || view === 'rear' || ((view === 'schematic' || view === '3d') && SCHEMATIC_TOO.has(c.id));
+  return view === 'front' || view === 'rear' || (view === 'schematic' && SCHEMATIC_TOO.has(c.id)) || (view === '3d' && ['edit.undo', 'edit.redo', 'edit.redo-y', 'edit.deselect', 'view.flip'].includes(c.id));
 }
 
 export function handleKey(e: KeyboardEvent): boolean {
@@ -420,7 +433,8 @@ export function handleKey(e: KeyboardEvent): boolean {
   // A focused checkbox or radio button takes no text, so shortcuts still apply.
   const typing = target && ((target.tagName === 'INPUT' && !['checkbox', 'radio'].includes((target as HTMLInputElement).type)) || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
   const sc = eventShortcut(e).toUpperCase();
-  if (typing && sc !== 'CTRL+K' && sc !== 'ESCAPE' && sc !== 'CTRL+S') return false;
+  if (typing && sc !== 'ESCAPE' && ![COMMAND_BY_ID.get('view.palette')?.shortcut?.toUpperCase(), COMMAND_BY_ID.get('file.save')?.shortcut?.toUpperCase()].includes(sc)) return false;
+  if (sc === 'TAB' && target?.closest('button,input,select,summary,a')) return false;
   const view = ui.state.view;
   const cmd = BY_SHORTCUT.get(sc)?.find((c) => activeIn(c, view) && (!c.enabled || c.enabled()));
   if (!cmd) return false;

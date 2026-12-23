@@ -3,6 +3,7 @@
  * view, all undoable; then take the instruments' grounds to a bus bar.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type W = { id: string; label: string; route: string | null; tubeBoreMm: number | null; via?: { x: number; y: number; z: number }[]; from: { part: string; pin?: string }; to: { part: string; pin?: string } };
 type G = {
@@ -14,12 +15,6 @@ type G = {
 };
 const doc = (page: Page) => page.evaluate(() => (window as unknown as G).gpd.docs.doc);
 const select = (page: Page, id: string) => page.evaluate((i) => (window as unknown as G).gpd.ui.set({ selection: [i] }), id);
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 /** Screen point of a world point in the rear view (x mirrored). */
 async function rearScreen(page: Page, p: { x: number; y: number }) {

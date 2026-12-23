@@ -3,16 +3,11 @@
  * 0.01 mm; undo restores every step; performance target met at 200 parts.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type Doc = { parts: { id: string; x: number; y: number; rotation: number; label: string; part: { id: string } }[] };
 
 const getDoc = (page: Page) => page.evaluate(() => (window as unknown as { gpd: { docs: { doc: unknown } } }).gpd.docs.doc) as Promise<Doc>;
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 async function canvasPoint(page: Page, fx: number, fy: number) {
   const box = (await page.getByTestId('canvas').boundingBox())!;

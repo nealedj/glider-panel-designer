@@ -53,6 +53,7 @@ export function TemplateCanvas() {
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) space.current = true;
     };
     const up = (e: KeyboardEvent) => {

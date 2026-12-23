@@ -3,6 +3,7 @@
  * closes on Escape or a click elsewhere.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type Doc = { parts: { id: string; x: number; y: number; rotation: number }[] };
 type Gpd = { gpd: { docs: { doc: Doc }; ui: { set: (s: object) => void; state: { selection: string[] } } } };
@@ -16,9 +17,7 @@ test.beforeEach(async ({ page }) => {
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/');
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type('open sample project');
-  await page.keyboard.press('Enter');
+  await runCommand(page, 'open sample project');
   await expect(page.locator('[data-part="p1"]')).toBeVisible();
   await page.evaluate(() => (window as unknown as Gpd).gpd.ui.set({ zoom: 3, centre: { x: 0, y: 0 }, selection: [] }));
 });

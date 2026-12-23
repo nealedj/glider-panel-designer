@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import type { Project } from './model/schema';
 import { Canvas } from './editor/Canvas';
 import { fitAll, handleKey, openProjectFile } from './editor/commands';
@@ -6,7 +6,7 @@ import { decodeProject, linkData } from './share/link';
 import { docs } from './store/app';
 import { loadAutosave, saveBeforeLink } from './store/persist';
 import { prefs, resolveTheme } from './store/prefs';
-import { replaceWork, startRecovery } from './store/recovery';
+import { flushAutosave, replaceWork, startRecovery } from './store/recovery';
 import { ui, useUi } from './store/ui';
 import { ContextMenu } from './ui/ContextMenu';
 import { ArrangeDialog, ArrayDialog, CommandPalette, ShortcutMap, StatusBar, TopBar } from './ui/Chrome';
@@ -17,6 +17,7 @@ import { refreshLocalTemplates } from './template/store';
 import { TemplateCanvas } from './template/ui/TemplateCanvas';
 import { TemplateLeft, TemplateRight } from './template/ui/TemplatePanels';
 import { ReviewCentre, ReviewLeft, ReviewRight } from './review/ReviewView';
+import { Connections } from './wiring/ui/Connections';
 import { SchematicView } from './wiring/ui/SchematicView';
 import { NewProjectDialog, Walkthrough, Welcome } from './ui/Onboarding';
 import { ErrorBoundary, RecoverDialog } from './ui/Recovery';
@@ -25,6 +26,8 @@ import { ErrorBoundary, RecoverDialog } from './ui/Recovery';
 const View3D = lazy(() => import('./view3d/View3D'));
 
 export function App() {
+  const left = useUi((s) => s.leftOpen);
+  const right = useUi((s) => s.rightOpen);
   const theme = useUi((s) => s.theme);
   const view = useUi((s) => s.view);
   useEffect(() => void refreshLocalTemplates(), []);
@@ -53,13 +56,13 @@ export function App() {
       if (cancelled) return;
       if (!opened && saved?.project) {
         docs.load(saved.project);
-        ui.set({ message: `Restored your work from ${new Date(saved.savedAt).toLocaleString()}` });
+        ui.set({ savedAt: saved.savedAt, message: `Restored your work from ${new Date(saved.savedAt).toLocaleString()}` });
       } else if (!opened && saved?.unreadable) {
         ui.set({ message: 'Your last autosave could not be opened. It is kept: File › Recover earlier work can download it.' });
       }
       if (!opened && !saved && !prefs.state.onboarded) ui.set({ welcomeOpen: true });
+      if (opened) void flushAutosave();
       setReady(true);
-      requestAnimationFrame(fitAll);
     })();
     // A link pasted into the address bar of an open tab.
     const onHash = () => void openSharedLink(docs.doc).then((ok) => ok && requestAnimationFrame(fitAll));
@@ -70,11 +73,16 @@ export function App() {
     };
   }, []);
 
+  // The canvas measures itself in its layout effect before this parent effect runs.
+  useLayoutEffect(() => {
+    if (ready) fitAll();
+  }, [ready]);
+
   useEffect(() => (ready ? startRecovery() : undefined), [ready]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((ui.state.paletteOpen || ui.state.newOpen || ui.state.recoverOpen) && e.key !== 'Escape') return;
+      if (document.querySelector('dialog[open]') || e.defaultPrevented) return;
       handleKey(e);
     };
     window.addEventListener('keydown', onKey);
@@ -86,12 +94,12 @@ export function App() {
     const f = [...e.dataTransfer.files].find((x) => x.name.endsWith('.json') || x.type === 'application/json');
     if (!f) return;
     e.preventDefault();
-    void openProjectFile(f);
+    if (!document.querySelector('dialog[open]')) void openProjectFile(f);
   };
 
   return (
     <div
-      className="app"
+      className="app" data-ready={ready} data-left={left ?? undefined} data-right={right ?? undefined}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) e.preventDefault();
       }}
@@ -139,7 +147,7 @@ export function App() {
           <aside className="left">
             <ErrorBoundary area="left">
               <Library />
-              <ObjectsTree />
+              {view === 'schematic' ? <Connections /> : <ObjectsTree />}
             </ErrorBoundary>
           </aside>
           <main className="centre">

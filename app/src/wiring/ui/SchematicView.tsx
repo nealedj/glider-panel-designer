@@ -4,6 +4,9 @@
  * types. Editing a wire here edits the same wire as the rear view.
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { COMMAND_BY_ID } from '../../editor/commands';
+import { usePrefs } from '../../store/prefs';
+import { focusTerminal } from '../../editor/review';
 import { toScreen, toWorld, zoomAt, type Viewport } from '../../editor/viewport';
 import type { Net } from '../../model/schema';
 import { useDoc, useGeometry } from '../../store/app';
@@ -28,13 +31,16 @@ const PNEUMATIC: Net['type'][] = ['pitot', 'static', 'te'];
 export function SchematicView() {
   const doc = useDoc();
   const geometry = useGeometry(doc);
+  usePrefs((p) => p.keymap);
+  const focus = useUi((s) => s.pinFocus);
+  const fitRequest = useUi((s) => s.schematicFit);
   const hide = useUi((s) => s.schematicHide);
   const view = useUi((s) => s.schematicView);
   const selection = useUi((s) => s.selection);
   const tool = useUi((s) => s.tool);
   const wireStart = useUi((s) => s.wireStart);
   const wrap = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 900, h: 700 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
   const [drag, setDrag] = useState<{ kind: 'pan'; start: { x: number; y: number }; centre: { x: number; y: number } } | { kind: 'block'; id: string; grab: { x: number; y: number }; at: { x: number; y: number } } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const space = useRef(false);
@@ -66,7 +72,7 @@ export function SchematicView() {
     if (!el) return;
     const block = (e: WheelEvent) => e.preventDefault();
     el.addEventListener('wheel', block, { passive: false });
-    const down = (e: KeyboardEvent) => e.code === 'Space' && !(e.target instanceof HTMLInputElement) && (space.current = true);
+    const down = (e: KeyboardEvent) => e.code === 'Space' && !document.querySelector('dialog[open]') && !(e.target instanceof HTMLInputElement) && (space.current = true);
     const up = (e: KeyboardEvent) => e.code === 'Space' && (space.current = false);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -78,16 +84,20 @@ export function SchematicView() {
   }, []);
 
   const fit = () => {
-    const zoom = Math.min((size.w - 40) / s.width, (size.h - 40) / s.height, 2);
-    ui.set({ schematicView: { zoom, centre: { x: s.width / 2, y: -s.height / 2 } } });
+    const left = Math.min(0, ...s.blocks.map((b) => b.x));
+    const top = Math.min(0, ...s.blocks.map((b) => b.y));
+    const zoom = Math.min((size.w - 32) / (s.width - left), (size.h - 96) / (s.height - top), 2);
+    ui.set({ schematicView: { zoom, centre: { x: (s.width + left) / 2, y: -(s.height + top) / 2 } } });
   };
-  const fitted = useRef(false);
-  useEffect(() => {
-    if (!fitted.current && s.blocks.length && size.w > 100) {
-      fitted.current = true;
-      fit();
-    }
-  });
+  const terminal = focus && analysis.terms.get(focus.key);
+  useLayoutEffect(() => {
+    if (size.w && s.blocks.length) fit();
+  }, [size, fitRequest, !!s.blocks.length]);
+  useLayoutEffect(() => {
+    if (!size.w || !focus) return;
+    const pin = s.blocks.flatMap((b) => b.pins).find((p) => p.key === focus.key);
+    if (pin) ui.set({ schematicView: { zoom: 1.6, centre: { x: pin.x, y: -pin.y } } });
+  }, [focus, size]);
 
   const onDown = (e: React.PointerEvent) => {
     (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -100,6 +110,7 @@ export function SchematicView() {
     }
     if (e.button !== 0) return;
     const target = (e.target as Element).closest('[data-pin],[data-block],[data-wire]');
+    ui.set({ pinFocus: null });
     if (!target) {
       ui.set({ selection: [], wireStart: null });
       return;
@@ -113,6 +124,10 @@ export function SchematicView() {
         connectKeys(wireStart, pinKey);
         ui.set({ wireStart: null });
       }
+      return;
+    }
+    if (pinKey) {
+      focusTerminal(pinKey, analysis.terms.get(pinKey)!.partId);
       return;
     }
     if (wireId) {
@@ -172,10 +187,19 @@ export function SchematicView() {
             {t.label}
           </label>
         ))}
-        <button className="btn ghost small" onClick={fit}>
+        <button className="btn ghost small" onClick={() => COMMAND_BY_ID.get('schematic.fit')!.run()}>
           Fit
         </button>
       </div>
+      {terminal && (
+        <div className="pin-detail" onPointerDown={(e) => e.stopPropagation()}>
+          <strong>{terminal.label}</strong> · {terminal.pin?.function ?? terminal.port?.kind}
+          <button className="btn primary small" onClick={() => ui.set({
+            tool: 'wire', wireStart: terminal.key, pinFocus: null, message: 'Choose the other end of the connection',
+          })}>{terminal.pin ? 'Start wire here' : 'Start tube here'}</button>
+          <button className="icon-btn" aria-label="Dismiss terminal" onClick={() => ui.set({ pinFocus: null })}>×</button>
+        </div>
+      )}
       <svg width={size.w} height={size.h}>
         <defs>
           <pattern id="offpanel-hatch" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)">
@@ -215,11 +239,12 @@ export function SchematicView() {
             <g key={b.partId} className={`schem-block${sel.has(b.partId) ? ' is-selected' : ''}${b.offPanel ? ' is-offpanel' : ''}`} data-block={b.partId} data-testid={`schem-${b.partId}`}>
               <rect x={p.x} y={p.y} width={w} height={h} rx={4} />
               {b.offPanel && <rect x={p.x} y={p.y} width={w} height={h} rx={4} className="hatch" />}
-              <Symbol kind={b.symbol} x={p.x + w - 22 * z} y={p.y + 14 * z} z={z} />
-              <text x={p.x + 8 * z} y={p.y + 15 * z} className="title" style={{ fontSize: 12 * z }}>
-                {b.label}
+              <title>{b.label} {b.sub}</title>
+              {z >= 1 && <Symbol kind={b.symbol} x={p.x + w - 22 * z} y={p.y + 14 * z} z={z} />}
+              <text x={p.x + 8 * z} y={p.y + Math.max(11, 15 * z)} className="title" style={{ fontSize: Math.max(11, 12 * z) }}>
+                {z < 1 && b.label.length * 6 > w - 6 ? b.label.slice(0, Math.max(2, Math.floor((w - 6) / 6) - 1)) + '…' : b.label}
               </text>
-              {b.sub && (
+              {z >= 1.2 && b.sub && (
                 <text x={p.x + 8 * z} y={p.y + 25 * z} className="sub" style={{ fontSize: 9 * z }}>
                   {b.sub}
                   {b.offPanel ? ' · off panel' : ''}
@@ -227,20 +252,23 @@ export function SchematicView() {
               )}
               {b.pins.map((pin) => {
                 const q = scr({ x: pin.x + o.x, y: pin.y + o.y });
-                const isStart = wireStart === pin.key;
+                // Leave room for the opposite pin. The detail card always gives the full connector ID.
+                const label = pin.label.length > 10 ? `…${pin.label.slice(-9)}` : pin.label;
+                const isStart = wireStart === pin.key || focus?.key === pin.key;
                 return (
                   <g key={pin.key} className={`schem-pin sig-${pin.signal}${isStart ? ' is-start' : ''}`} data-pin={pin.key} data-testid={`pin-${pin.key}`}>
+                    <title>{analysis.terms.get(pin.key)?.label} · {pin.label}</title>
                     <circle cx={q.x} cy={q.y} r={Math.max(3, 3.5 * z)} />
-                    <text x={pin.side === 'left' ? q.x + 7 * z : q.x - 7 * z} y={q.y + 3.5 * z} textAnchor={pin.side === 'left' ? 'start' : 'end'} style={{ fontSize: 10 * z }}>
-                      {pin.label}
-                    </text>
+                    {z >= 1.1 && <text x={pin.side === 'left' ? q.x + 7 * z : q.x - 7 * z} y={q.y + 3.5 * z} textAnchor={pin.side === 'left' ? 'start' : 'end'} style={{ fontSize: 10 * z }}>
+                      {label}
+                    </text>}
                   </g>
                 );
               })}
             </g>
           );
         })}
-        {s.labels.map((l) => {
+        {z >= 1.15 && s.labels.map((l) => {
           const o = pinOffset(l.key);
           const q = scr({ x: l.x + o.x, y: l.y + o.y });
           const dir = l.side === 'left' ? -1 : 1;
@@ -266,7 +294,7 @@ export function SchematicView() {
           );
         })}
       </svg>
-      <div className="tpl-badge">Schematic · logical, not to scale · drag blocks to tidy · W wire tool</div>
+      {!terminal && <div className="tpl-badge">Schematic · logical, not to scale · drag blocks to tidy · {COMMAND_BY_ID.get('tool.wire')?.shortcut} wire tool</div>}
       {!s.blocks.length && <div className="tpl-empty">Place parts with pins or ports (radios, varios, fuses, a battery) to see their wiring here.</div>}
     </div>
   );

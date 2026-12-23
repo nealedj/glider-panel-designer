@@ -6,6 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type V3 = { x: number; y: number; z: number };
 type G = {
@@ -16,12 +17,6 @@ type G = {
   };
 };
 const doc = (page: Page) => page.evaluate(() => (window as unknown as G).gpd.docs.doc);
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 /** Screen point of a world point in the rear view (x mirrored). */
 async function rearScreen(page: Page, p: { x: number; y: number }) {

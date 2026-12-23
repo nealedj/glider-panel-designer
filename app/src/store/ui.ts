@@ -28,6 +28,13 @@ export interface UiState {
   layers: Record<Layer, boolean>;
   snap: SnapSettings;
   message: string;
+  leftOpen: boolean | null;
+  rightOpen: boolean | null;
+  savedAt: string | null;
+  saveStatus: 'idle' | 'pending' | 'failed';
+  activeCheck: string | null;
+  pinFocus: { key: string } | null;
+  schematicFit: number;
   paletteOpen: boolean;
   shortcutsOpen: boolean;
   exportOpen: boolean;
@@ -39,7 +46,7 @@ export interface UiState {
   welcomeOpen: boolean;
   recoverOpen: boolean;
   /** The first-panel walkthrough: its step (1–3, then 4 when done) and the part count it started from. */
-  walkthrough: { step: 1 | 2 | 3 | 4; parts0: number } | null;
+  walkthrough: { step: 1 | 2 | 3 | 4; parts0: number; reviewed?: string; saved?: boolean } | null;
   /** The resolved theme shown; the user's choice (which may be "system") is in prefs. */
   theme: 'light' | 'dark';
   /** Rear view: only parts whose depth band meets [near, far] are shown; null shows all. */
@@ -67,6 +74,13 @@ export const initialUi: UiState = {
   layers: { template: true, cutouts: true, bezels: true, holes: true, keepouts: true, labels: true, dimensions: true, grid: true, guides: true },
   snap: { grid: true, objects: true, guides: true, gaps: true },
   message: '',
+  leftOpen: null,
+  rightOpen: null,
+  savedAt: null,
+  saveStatus: 'idle',
+  activeCheck: null,
+  pinFocus: null,
+  schematicFit: 0,
   paletteOpen: false,
   shortcutsOpen: false,
   exportOpen: false,

@@ -4,18 +4,13 @@
  * Tab cycling, the depth slider and delete-with-children.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type Part = { id: string; x: number; y: number; label: string; mountedTo: { parent: string; dx: number; dy: number; dz: number } | null };
 type Gpd = { gpd: { docs: { doc: { parts: Part[] } }; ui: { state: { view: string; zoom: number; selection: string[]; centre: { x: number; y: number } } } } };
 
 const getDoc = (page: Page) => page.evaluate(() => (window as unknown as Gpd).gpd.docs.doc);
 const getUi = (page: Page) => page.evaluate(() => (window as unknown as Gpd).gpd.ui.state);
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 async function canvasPoint(page: Page, fx: number, fy: number) {
   const box = (await page.getByTestId('canvas').boundingBox())!;

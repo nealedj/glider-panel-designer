@@ -14,6 +14,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type Part = { id: string; x: number; y: number; label: string; part: { id: string }; params?: Record<string, number>; mountedTo: { parent: string; dx: number; dy: number; dz: number } | null; depthOffset: number; offPanelRunMm: number | null };
 type End = { part: string; connector?: string; pin?: string; port?: string };
@@ -44,12 +45,6 @@ function normal(d: Doc, id: (x: string) => string = (x) => x) {
     nets: d.nets.map((n) => `${n.type} ${n.name}`).sort(),
     routes: d.routes.map((r) => ({ label: r.label, points: r.points.map((p) => [r2(p.x), r2(p.y), r2(p.z)]) })),
   };
-}
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
 }
 
 async function setField(page: Page, testId: string, value: string) {
@@ -362,11 +357,18 @@ test.describe('first run', () => {
     await place(page, 'generic.asi-80', -102, 277);
     await expect(walk).toContainText('step 3 of 3');
 
-    // 3. Export.
+    // 3. Downloading a backup and inspecting a warning are independent.
+    await download(page, () => page.keyboard.press('Control+s'));
+    await expect(walk).toContainText('Project saved');
+    await expect(walk).toContainText('step 3 of 3');
     await walk.getByRole('button', { name: 'Export…' }).click();
-    await download(page, () => page.getByTestId('export-cut-svg').click());
-    await expect(walk).toContainText('done');
+    await expect(page.getByTestId('export-dialog')).toContainText('unverified catalogue');
+    await expect(page.getByTestId('export-dialog')).toContainText('depth check is off');
+    await page.keyboard.press('Delete');
     await page.keyboard.press('Escape');
+    await walk.getByRole('button', { name: 'Inspect warning' }).click();
+    await expect(page.locator('.check.is-active')).toBeVisible();
+    await expect(walk).toContainText('done');
 
     // The welcome is not shown again.
     await page.reload();
@@ -388,10 +390,12 @@ test.describe('first run', () => {
     await page.getByRole('button', { name: 'Schematic', exact: true }).click();
     await page.waitForTimeout(250);
     await page.screenshot({ path: 'test-results/m7-dark-schematic.png' });
-    await page.getByRole('button', { name: 'Template', exact: true }).click();
+    await page.getByRole('button', { name: 'Tools', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Template editor' }).click();
     await page.waitForTimeout(250);
     await page.screenshot({ path: 'test-results/m7-dark-template.png' });
-    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await page.getByRole('button', { name: 'Tools', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Catalogue review' }).click();
     await page.waitForTimeout(250);
     await page.screenshot({ path: 'test-results/m7-dark-review.png' });
     await page.getByRole('button', { name: 'Front', exact: true }).click();

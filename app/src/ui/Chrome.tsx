@@ -1,5 +1,6 @@
+import { Modal } from './Modal';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { bindShortcut, COMMANDS, COMMAND_BY_ID, DEFAULT_SHORTCUT, dialogs, eventShortcut, setView, shortcutConflicts, type CommandDef } from '../editor/commands';
+import { activeIn, bindShortcut, COMMANDS, COMMAND_BY_ID, DEFAULT_SHORTCUT, dialogs, eventShortcut, setView, shortcutConflicts, type CommandDef } from '../editor/commands';
 import { prefs, usePrefs } from '../store/prefs';
 import { autoArrange, circularArray, linearArray, selectionCentre } from '../editor/actions';
 import { docs, useDoc, useHistory } from '../store/app';
@@ -15,40 +16,43 @@ const MENUS: { name: CommandDef['group']; ids: string[] }[] = [
   {
     name: 'Arrange',
     ids: [
+      '#Rotate',
       'arrange.rotate',
       'arrange.rotate-cw',
-      '-',
+      '#Align',
       'arrange.align-left',
       'arrange.align-cx',
       'arrange.align-right',
       'arrange.align-top',
       'arrange.align-cy',
       'arrange.align-bottom',
-      '-',
+      '#Spacing',
       'arrange.distribute-x',
       'arrange.distribute-y',
       'arrange.distribute-gaps-x',
       'arrange.distribute-gaps-y',
-      '-',
+      '#Centre',
       'arrange.centre',
       'arrange.centre-x',
       'arrange.centre-y',
+      '#Rows and copies',
       'arrange.auto',
       '-',
       'arrange.mirror',
       'arrange.linear-array',
       'arrange.circular-array',
-      '-',
+      '#Mounting',
       'arrange.lock',
       'arrange.detach',
-      '-',
+      '#Wiring',
       'wiring.put-on-route',
       'wiring.take-off-route',
       'wiring.straighten',
       'schematic.reset',
     ],
   },
-  { name: 'View', ids: ['view.front', 'view.rear', 'view.schematic', 'view.flip', 'view.cycle-stack', 'view.clear-depth-clip', '-', 'view.fit', 'view.fit-selection', 'view.zoom-in', 'view.zoom-out', '-', 'view.clear-guides', '-', 'view.units', 'view.theme', 'view.theme-system', 'view.palette'] },
+  { name: 'Tools', ids: ['view.checks', 'tool.select', 'tool.move', 'tool.measure', 'tool.dimension', 'tool.text', 'tool.keepout', 'tool.wire', 'tool.tube', 'tool.route', '-', 'view.template', 'template.edit-current', 'view.review'] },
+  { name: 'View', ids: ['view.front', 'view.rear', 'view.schematic', 'view.3d', 'schematic.fit', 'view3d.fit', 'view.flip', 'view.cycle-stack', 'view.clear-depth-clip', '-', 'view.fit', 'view.fit-selection', 'view.zoom-in', 'view.zoom-out', '-', 'view.clear-guides', '#Preferences', 'view.units', 'view.theme', 'view.theme-system', 'view.palette'] },
   { name: 'Help', ids: ['help.welcome', 'help.walkthrough', 'help.shortcuts'] },
 ];
 
@@ -56,6 +60,8 @@ function MenuBar() {
   const [open, setOpen] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useHistory();
+  const view = useUi((s) => s.view);
+  usePrefs((p) => p.keymap);
   useUi((s) => s.selection);
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -64,9 +70,10 @@ function MenuBar() {
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
   }, []);
+  const visible = (id: string) => !!COMMAND_BY_ID.get(id) && activeIn(COMMAND_BY_ID.get(id)!, view);
   return (
     <div className="menubar" ref={ref} role="menubar">
-      {MENUS.map((m) => (
+      {MENUS.filter((m) => m.ids.some(visible)).map((m) => (
         <div key={m.name} className={`menu${open === m.name ? ' is-open' : ''}`}>
           <button className="menu-title" onClick={() => setOpen(open === m.name ? null : m.name)} onMouseEnter={() => open && setOpen(m.name)}>
             {m.name}
@@ -75,6 +82,11 @@ function MenuBar() {
             <div className="menu-items" role="menu">
               {m.ids.map((id, i) => {
                 if (id === '-') return <hr key={i} />;
+                if (id.startsWith('#')) {
+                  const next = m.ids[i + 1]!;
+                  return visible(next) ? <div className="menu-group" key={id}>{id.slice(1)}</div> : null;
+                }
+                if (!visible(id)) return null;
                 const c = COMMAND_BY_ID.get(id)!;
                 const enabled = !c.enabled || c.enabled();
                 return (
@@ -82,7 +94,8 @@ function MenuBar() {
                     key={id}
                     role="menuitem"
                     disabled={!enabled}
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.currentTarget.closest('.menu')?.querySelector<HTMLElement>('.menu-title')?.focus();
                       setOpen(null);
                       c.run();
                     }}
@@ -100,29 +113,43 @@ function MenuBar() {
   );
 }
 
-const TOOLS: { tool: Tool; label: string; icon: string; key: string }[] = [
-  { tool: 'select', label: 'Select', icon: 'select', key: 'S' },
-  { tool: 'move', label: 'Move', icon: 'move', key: 'M' },
-  { tool: 'measure', label: 'Measure', icon: 'measure', key: 'Shift+M' },
-  { tool: 'keepout', label: 'Keep-out', icon: 'keepout', key: 'K' },
-  { tool: 'text', label: 'Text', icon: 'text', key: 'T' },
-  { tool: 'dimension', label: 'Dimension', icon: 'dimension', key: 'D' },
-  { tool: 'wire', label: 'Wire', icon: 'wire', key: 'W' },
-  { tool: 'route', label: 'Route', icon: 'route', key: 'L' },
+function hint(id: string, label: string) {
+  const key = COMMAND_BY_ID.get(id)?.shortcut;
+  return key ? `${label} (${key})` : label;
+}
+
+const TOOLS: { tool: Tool | 'tube'; label: string; icon: string }[] = [
+  { tool: 'select', label: 'Select', icon: 'select' },
+  { tool: 'move', label: 'Move by point', icon: 'move' },
+  { tool: 'measure', label: 'Measure', icon: 'measure' },
+  { tool: 'keepout', label: 'Keep-out', icon: 'keepout' },
+  { tool: 'text', label: 'Text', icon: 'text' },
+  { tool: 'dimension', label: 'Dimension', icon: 'dimension' },
+  { tool: 'wire', label: 'Wire', icon: 'wire' },
+  { tool: 'tube', label: 'Connect tube', icon: 'tube' },
+  { tool: 'route', label: 'Route', icon: 'route' },
 ];
 
 const VIEWS: { view: ViewName; label: string; ready: boolean; note?: string }[] = [
-  { view: 'front', label: 'Front', ready: true, note: 'Front view, as the pilot sees it (V)' },
-  { view: 'rear', label: 'Rear', ready: true, note: 'Rear view, as the fitter sees it from behind (V)' },
+  { view: 'front', label: 'Front', ready: true, note: 'Front view, as the pilot sees it' },
+  { view: 'rear', label: 'Rear', ready: true, note: 'Rear view, as the fitter sees it from behind' },
   { view: 'schematic', label: 'Schematic', ready: true, note: 'Wiring as a block diagram, laid out automatically' },
   { view: '3d', label: '3D', ready: true, note: 'The panel, parts and wiring in 3D, to look at the fit from any side' },
-  { view: 'template', label: 'Template', ready: true, note: 'Make a panel template from a scan or photo' },
-  { view: 'review', label: 'Review', ready: true, note: 'Review catalogue values found by the discovery tools' },
 ];
 
 export function TopBar() {
   const tool = useUi((s) => s.tool);
   const view = useUi((s) => s.view);
+  usePrefs((p) => p.keymap);
+  const savedAt = useUi((s) => s.savedAt);
+  const status = useUi((s) => s.saveStatus);
+  const toggle = (side: 'left' | 'right') => {
+    const visible = !!document.querySelector<HTMLElement>(`aside.${side}`)?.offsetWidth;
+    const phone = window.matchMedia('(max-width: 780px)').matches;
+    if (side === 'left') ui.set({ leftOpen: !visible, ...(phone && !visible && { rightOpen: false }) });
+    else ui.set({ rightOpen: !visible, ...(phone && !visible && { leftOpen: false }) });
+  };
+  useUi((s) => s.selection);
   const { canUndo, canRedo } = useHistory();
   const doc = useDoc();
   return (
@@ -140,32 +167,39 @@ export function TopBar() {
         <div className="doc-title" title="Project name">
           {doc.registration ? `${doc.registration} · ` : ''}
           {doc.name}
+          <small>{status === 'failed' ? 'Autosave failed' : status === 'pending' ? 'Saving…' : savedAt ? `Saved in this browser · ${new Date(savedAt).toLocaleTimeString()}` : 'No local save yet'}</small>
         </div>
+        <button className="btn ghost small quick" title={hint('file.save', 'Download editable JSON backup')} onClick={() => COMMAND_BY_ID.get('file.save')!.run()}>Save project</button>
+        <button className="btn ghost small quick" onClick={() => COMMAND_BY_ID.get('file.share')!.run()}>Share</button>
         <button className="palette-hint" onClick={() => ui.set({ paletteOpen: true })}>
-          Commands <kbd>Ctrl K</kbd>
+          Commands <kbd>{COMMAND_BY_ID.get('view.palette')?.shortcut}</kbd>
         </button>
       </div>
       <div className="topbar-row toolbar-row">
+        <button className="chip shelf" aria-label="Toggle parts and objects" onClick={() => toggle('left')}>☰</button>
         {view === 'review' ? (
           <div className="toolbar tpl-toolbar-hint" role="toolbar" aria-label="Tools">
-            <span className="muted small">Review · accept each value only if its source says so · values only the shop gives stay out of the catalogue</span>
+            <span className="muted small">Catalogue review · accept each value only if its source says so · values only the shop gives stay out of the catalogue</span>
           </div>
         ) : view === '3d' ? (
           <div className="toolbar tpl-toolbar-hint" role="toolbar" aria-label="Tools">
-            <span className="muted small">3D view · look only: edit in the inspector or the front, rear and schematic views · 1 front, 2 rear, 3 above and behind, F fit</span>
+            <span className="muted small">3D inspection · orbit to check fit and cable paths</span>
+            <button className="chip" onClick={() => setView('rear')}>Edit in Rear</button>
           </div>
         ) : view === 'template' ? (
           <div className="toolbar tpl-toolbar-hint" role="toolbar" aria-label="Tools">
-            <span className="muted small">Template editor · tools are in the panel on the right · V switches photo and straightened views</span>
+            <span className="muted small">Template editor · tools are in the panel on the right · {COMMAND_BY_ID.get('template.toggle-mode')?.shortcut} switches photo and straightened views</span>
           </div>
         ) : (
           <div className="toolbar" role="toolbar" aria-label="Tools">
-            {TOOLS.map((t) => (
+            {TOOLS.filter((t) => activeIn(COMMAND_BY_ID.get(`tool.${t.tool}`)!, view)).map((t) => (
               <button
                 key={t.tool}
                 className={`tool-btn${tool === t.tool ? ' is-active' : ''}`}
                 onClick={() => COMMAND_BY_ID.get(`tool.${t.tool}`)!.run()}
-                title={`${t.label} (${t.key})`}
+                disabled={COMMAND_BY_ID.get(`tool.${t.tool}`)!.enabled?.() === false}
+                aria-label={t.label}
+                title={hint(`tool.${t.tool}`, t.label)}
                 data-testid={`tool-${t.tool}`}
               >
                 <Icon name={t.icon} />
@@ -173,21 +207,22 @@ export function TopBar() {
               </button>
             ))}
             <span className="sep" />
-            <button className="tool-btn" disabled={!canUndo} onClick={() => COMMAND_BY_ID.get('edit.undo')!.run()} title="Undo (Ctrl+Z)">
+            <button className="tool-btn" disabled={!canUndo} onClick={() => COMMAND_BY_ID.get('edit.undo')!.run()} title={hint('edit.undo', 'Undo')}>
               <Icon name="undo" />
             </button>
-            <button className="tool-btn" disabled={!canRedo} onClick={() => COMMAND_BY_ID.get('edit.redo')!.run()} title="Redo (Ctrl+Shift+Z)">
+            <button className="tool-btn" disabled={!canRedo} onClick={() => COMMAND_BY_ID.get('edit.redo')!.run()} title={hint('edit.redo', 'Redo')}>
               <Icon name="redo" />
             </button>
           </div>
         )}
         <nav className="view-tabs" aria-label="Views">
           {VIEWS.map((v) => (
-            <button key={v.view} className={`view-tab${view === v.view ? ' is-active' : ''}`} disabled={!v.ready} title={v.note} onClick={() => setView(v.view)}>
+            <button key={v.view} className={`view-tab${view === v.view ? ' is-active' : ''}`} disabled={!v.ready} title={v.view === 'front' || v.view === 'rear' ? hint('view.flip', v.note!) : v.note} onClick={() => setView(v.view)}>
               {v.label}
             </button>
           ))}
         </nav>
+        <button className="chip shelf" aria-label="Toggle properties and checks" onClick={() => toggle('right')}>☷</button>
       </div>
     </header>
   );
@@ -199,10 +234,10 @@ const HINTS: Record<Tool, string> = {
   select: 'Click to select · drag to move · drag empty space to window-select · Space+drag or middle-drag to pan',
   place: 'Click to place · Esc to finish',
   move: 'Click a base point, then the target point · Esc to cancel',
-  measure: 'Click two points to measure · Esc to finish',
+  measure: 'Temporary measurement · click two points · Esc to finish',
   keepout: 'Drag a rectangle where nothing may be cut · Esc to finish',
   text: 'Click to place a text label, then type it in Properties · engraved text goes in the cut file',
-  dimension: 'Click two points; part centres attach the dimension to the part · Shift for horizontal or vertical · Esc to finish',
+  dimension: 'Saved dimension · click two points · Shift for horizontal or vertical · Esc to finish',
   wire: 'Click a pin or port, then the one it connects to · same kind only (pins to pins, ports to ports) · Esc to finish',
   route: 'Click points along the loom path; double-click or Enter to finish · selected wires go onto it',
 };
@@ -216,9 +251,18 @@ export function StatusBar() {
   const selection = useUi((s) => s.selection);
   const message = useUi((s) => s.message);
   const view = useUi((s) => s.view);
+  usePrefs((p) => p.keymap);
   const units = doc.settings.units;
   const [gridText, setGridText] = useState(String(toDisplay(doc.settings.gridMm, units)));
   useEffect(() => setGridText(String(toDisplay(doc.settings.gridMm, units))), [doc.settings.gridMm, units]);
+
+  const instructions = () => {
+    if (view === '3d') return HINT_3D;
+    if (view === 'schematic' && tool === 'select') return 'Select a terminal to inspect it · drag blocks to tidy · wheel to zoom';
+    if (view === 'review') return 'Catalogue review';
+    if (view === 'template') return 'Template editor';
+    return HINTS[tool];
+  };
 
   const setGrid = () => {
     const g = parseLength(gridText, units);
@@ -227,28 +271,30 @@ export function StatusBar() {
 
   return (
     <footer className="statusbar">
-      <span className="coords mono" data-testid="cursor">
-        {cursor ? `X ${formatLength(cursor.x, units)}   Y ${formatLength(cursor.y, units)}` : '—'}
-      </span>
-      <button className="chip" onClick={() => COMMAND_BY_ID.get('view.units')!.run()} title="Switch units (U)">
-        {units === 'metric' ? 'Metric' : 'Imperial'}
-      </button>
-      <span className="snaps">
-        Snap
-        {(['grid', 'objects', 'gaps', 'guides'] as const).map((k) => (
-          <button key={k} className={`chip${snap[k] ? ' is-on' : ''}`} onClick={() => ui.set({ snap: { ...snap, [k]: !snap[k] } })}>
-            {k}
+      {(view === 'front' || view === 'rear') && <>
+          <span className="coords mono" data-testid="cursor">
+            {cursor ? `X ${formatLength(cursor.x, units)}   Y ${formatLength(cursor.y, units)}` : '—'}
+          </span>
+          <button className="chip" onClick={() => COMMAND_BY_ID.get('view.units')!.run()} title={hint('view.units', 'Switch units')}>
+            {units === 'metric' ? 'Metric' : 'Imperial'}
           </button>
-        ))}
-      </span>
-      <label className="grid-size">
-        Grid
-        <input value={gridText} onChange={(e) => setGridText(e.target.value)} onBlur={setGrid} onKeyDown={(e) => e.key === 'Enter' && setGrid()} />
-        {units === 'metric' ? 'mm' : 'in'}
-      </label>
-      <span className="mono">{Math.round(zoom * 100) / 100} px/mm</span>
+          <span className="snaps">
+            Snap
+            {(['grid', 'objects', 'gaps', 'guides'] as const).map((k) => (
+              <button key={k} className={`chip${snap[k] ? ' is-on' : ''}`} onClick={() => ui.set({ snap: { ...snap, [k]: !snap[k] } })}>
+                {k}
+              </button>
+            ))}
+          </span>
+          <label className="grid-size">
+            Grid
+            <input value={gridText} onChange={(e) => setGridText(e.target.value)} onBlur={setGrid} onKeyDown={(e) => e.key === 'Enter' && setGrid()} />
+            {units === 'metric' ? 'mm' : 'in'}
+          </label>
+          <span className="mono">{Math.round(zoom * 100) / 100} px/mm</span>
+      </>}
       <span>{selection.length} selected</span>
-      <span className="hint">{message || (view === '3d' ? HINT_3D : HINTS[tool])}</span>
+      <span className="hint" role="status">{message || instructions()}</span>
     </footer>
   );
 }
@@ -260,28 +306,29 @@ export function CommandPalette() {
 }
 
 function PaletteBody() {
+  const view = useUi((s) => s.view);
   const [q, setQ] = useState('');
   const [index, setIndex] = useState(0);
   const list = useMemo(() => {
     const seen = new Set<string>();
     const ql = q.toLowerCase().split(/\s+/).filter(Boolean);
     return COMMANDS.filter((c) => {
-      if (seen.has(c.label)) return false;
+      if (!activeIn(c, view) || seen.has(c.label)) return false;
       seen.add(c.label);
       const hay = `${c.group} ${c.label}`.toLowerCase();
       return ql.every((w) => hay.includes(w));
     });
-  }, [q]);
+  }, [q, view]);
   const run = (c: CommandDef | undefined) => {
     if (!c || (c.enabled && !c.enabled())) return;
     ui.set({ paletteOpen: false });
     c.run();
   };
   return (
-    <div className="overlay" onMouseDown={() => ui.set({ paletteOpen: false })}>
-      <div className="palette" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Command palette">
+    <Modal label="Command palette" onClose={() => ui.set({ paletteOpen: false })}>
+      <div className="palette">
         <input
-          autoFocus
+          data-initial-focus
           placeholder="Type a command"
           value={q}
           onChange={(e) => {
@@ -311,7 +358,7 @@ function PaletteBody() {
           })}
         </ul>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -320,7 +367,7 @@ const MOUSE: [string, string][] = [
   ['Zoom', 'Mouse wheel, centred on the cursor'],
   ['Select / add / toggle', 'Click / Shift-click / Ctrl-click'],
   ['Window select', 'Drag left→right: enclosed · right→left: touched'],
-  ['Move', 'Drag, or M then base point then target'],
+  ['Move', 'Drag or use Move by point, then choose a base and target'],
   ['Exact move while dragging', 'Type a distance, then Enter'],
   ['Free move (no snapping)', 'Hold Alt while dragging'],
   ['Typed values', 'Accept units: 57, 57mm, 2.25in, 2 1/4in'],
@@ -366,7 +413,7 @@ function ShortcutBody() {
   const onKeyDown = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     if (!capturing) {
-      if (e.key === 'Escape') close();
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
       return;
     }
     e.preventDefault();
@@ -388,8 +435,8 @@ function ShortcutBody() {
   };
 
   return (
-    <div className="overlay" onMouseDown={close}>
-      <div className="dialog shortcuts" onMouseDown={(e) => e.stopPropagation()} onKeyDown={onKeyDown} role="dialog" aria-label="Keyboard shortcuts">
+    <Modal label="Keyboard shortcuts" onClose={close}>
+      <div className="dialog shortcuts" onKeyDown={onKeyDown}>
         <header className="panel-head">
           <h2>Keyboard shortcuts</h2>
           <button className="icon-btn" onClick={close} aria-label="Close">
@@ -397,7 +444,7 @@ function ShortcutBody() {
           </button>
         </header>
         <div className="pad-x shortcut-tools">
-          <input autoFocus placeholder="Search commands and keys" value={q} onChange={(e) => setQ(e.target.value)} data-testid="shortcut-search" />
+          <input data-initial-focus placeholder="Search commands and keys" value={q} onChange={(e) => setQ(e.target.value)} data-testid="shortcut-search" />
           {Object.keys(keymap).length > 0 && (
             <button className="btn ghost small" onClick={() => (prefs.set({ keymap: {} }), setNote('All shortcuts back to their defaults'))}>
               Reset all
@@ -468,13 +515,14 @@ function ShortcutBody() {
           ))}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
 export function ArrayDialog() {
   const [kind, setKind] = useState<'linear' | 'circular' | null>(null);
   const doc = useDoc();
+  usePrefs((p) => p.keymap);
   const units = doc.settings.units;
   const [count, setCount] = useState(4);
   const [dx, setDx] = useState(25);
@@ -500,17 +548,8 @@ export function ArrayDialog() {
     setKind(null);
   };
   return (
-    <div className="overlay" onMouseDown={() => setKind(null)}>
-      <div
-        className="dialog"
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setKind(null);
-          e.stopPropagation();
-        }}
-        role="dialog"
-        aria-label={kind === 'linear' ? 'Linear array' : 'Circular array'}
-      >
+    <Modal label={kind === 'linear' ? 'Linear array' : 'Circular array'} onClose={() => setKind(null)}>
+      <div className="dialog">
         <header className="panel-head">
           <h2>{kind === 'linear' ? 'Linear array' : 'Circular array'}</h2>
         </header>
@@ -548,13 +587,14 @@ export function ArrayDialog() {
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }
 
 export function ArrangeDialog() {
   const [open, setOpen] = useState(false);
   const doc = useDoc();
+  usePrefs((p) => p.keymap);
   const units = doc.settings.units;
   const [gap, setGap] = useState<number | null>(null);
   useEffect(() => {
@@ -568,17 +608,8 @@ export function ArrangeDialog() {
     setOpen(false);
   };
   return (
-    <div className="overlay" onMouseDown={() => setOpen(false)}>
-      <div
-        className="dialog"
-        onMouseDown={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false);
-          e.stopPropagation();
-        }}
-        role="dialog"
-        aria-label="Auto-arrange"
-      >
+    <Modal label="Auto-arrange" onClose={() => setOpen(false)}>
+      <div className="dialog">
         <header className="panel-head">
           <h2>Auto-arrange</h2>
         </header>
@@ -599,6 +630,6 @@ export function ArrangeDialog() {
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

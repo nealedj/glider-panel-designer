@@ -4,6 +4,7 @@
  * and follows an edit made in the inspector.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { runCommand } from './commands';
 
 type Part = { id: string; x: number; y: number; label: string; mountedTo: unknown };
 type Gpd = {
@@ -13,12 +14,6 @@ type Gpd = {
     view3d?: { project: (x: number, y: number, z: number) => { x: number; y: number }; counts: () => { solids: number; wires: number; looms: number }; labels: () => number };
   };
 };
-
-async function runCommand(page: Page, name: string) {
-  await page.keyboard.press('Control+k');
-  await page.keyboard.type(name);
-  await page.keyboard.press('Enter');
-}
 
 /** How many distinct colours the WebGL canvas shows on a coarse grid: the background alone is one. */
 function colours(page: Page) {

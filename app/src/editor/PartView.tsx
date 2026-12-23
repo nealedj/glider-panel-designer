@@ -21,6 +21,7 @@ export const PartView = memo(function PartView({ g, selected, hovered, locked, l
   const behind = !g.cutouts.length && !g.bezel && !g.holes.length && g.body;
   return (
     <g className={cls} data-part={g.id}>
+      {ghost && !behind && !g.bezel && !g.holes.length && !g.cutouts.length && <path className="behind" d={`M${g.transform.x - 5} ${g.transform.y}h10m-5 -5v10`} />}
       {behind && <path className="behind" d={shapePath(g.body!)} />}
       {layers.bezels && g.bezel && <path className="bezel" d={shapePath(g.bezel)} />}
       {layers.cutouts && g.cutouts.map((s, i) => <path key={i} className="cutout" d={shapePath(s)} />)}

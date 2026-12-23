@@ -104,6 +104,13 @@ export function partTransform(pp: PlacedPart, byId: Map<string, PlacedPart>): Tr
   return { x, y, rotation };
 }
 
+/** Only a panel-facing bezel implies a missing footprint. Rear units and placards can intentionally have no cuts. */
+export function bezelOnly(part: CataloguePart) {
+  return !part.offPanel && part.category !== 'placard' && !!part.front.bezel && !part.front.cutouts.length && !part.front.screwHoles.length;
+}
+
+export const NO_CUT = 'Bezel only · no cut geometry';
+
 export interface PartGeometry {
   id: string;
   part: CataloguePart;
@@ -128,9 +135,9 @@ export function partGeometry(pp: PlacedPart, part: CataloguePart, t: Transform |
   const z0 = 'z0' in t ? t.z0 : pp.depthOffset;
   const tr = { x: t.x, y: t.y, rotation: t.rotation };
   // A part mounted behind another does not reach the panel, so nothing of it is cut.
-  const cutouts = mounted ? [] : part.front.cutouts.map((s) => transformShape(s, tr));
+  const cutouts = mounted || part.offPanel ? [] : part.front.cutouts.map((s) => transformShape(s, tr));
   const bezel = !mounted && part.front.bezel ? transformShape(part.front.bezel, tr) : null;
-  const holes = mounted
+  const holes = mounted || part.offPanel
     ? []
     : part.front.screwHoles.map((h) => {
         const s = transformShape({ kind: 'circle', cx: h.x, cy: h.y, d: h.d }, tr);
